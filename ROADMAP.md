@@ -11,7 +11,6 @@ Starting still takes 0.6 to 1.2 seconds. The goal is half a second.
 
 ## 1. A place to write every day
 
-- Checks on GitHub for every pull request
 - The library: folders, tags, a list of pieces, and Find
 - Focus, with everything but the current paragraph dimmed
 - Find and replace, an insert menu, information about a piece

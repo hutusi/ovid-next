@@ -21,7 +21,8 @@ cargo run --release -p ovid-app --example speed
 OVID_CORPUS=<folder> cargo test -p ovid-app --test files -- --ignored
 ```
 
-All of the first group must pass before a commit. Testing one crate with `-p`
+All of the first group must pass before a commit. GitHub runs them again for
+every pull request (`.github/workflows/checks.yml`). Testing one crate with `-p`
 turns on fewer features, so Cargo builds GPUI a second time; use `--workspace`.
 
 ## Where things are
