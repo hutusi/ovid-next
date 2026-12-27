@@ -178,6 +178,8 @@ impl Model {
             open_with(path.as_deref(), journal, &mut self.cx.cx)
         });
         prop_assert!(!(saved && came_back), "{text:?} was saved, and came back");
+        let place = view.read_with(cx, |v, _| v.path().map(Path::to_owned));
+        prop_assert!(!came_back || place == path, "{path:?} became {place:?}");
         let now = page(&view, cx);
         prop_assert!(
             now == text || !came_back && (saved || text.trim().is_empty()),

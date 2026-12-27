@@ -388,6 +388,7 @@ impl PieceWindow {
         window.set_window_title(&self.title());
         self.trouble = None;
         self.save(cx);
+        self.keep(cx);
         cx.notify();
     }
 
