@@ -71,7 +71,7 @@ impl Unsaved {
     fn is_needless(&self) -> bool {
         let held = self.file.as_ref().and_then(|file| fs::read(file).ok());
         held.is_some_and(|held| held == self.text.bytes())
-            || self.version.is_none() && self.text.text().trim().is_empty()
+            || self.file.is_none() && self.text.text().trim().is_empty()
     }
 }
 
@@ -301,20 +301,22 @@ mod tests {
         fs::write(&a, "saved").unwrap();
         keep(Some(&a), Some(1), "saved");
         keep(None, None, " \n");
-        // All that was in this file has been deleted, but not saved.
+        // All that was in these files has been deleted, but not saved.
         keep(Some(&gone), Some(1), "");
+        keep(Some(&a), None, "");
         keep(Some(&a), Some(1), "SAVED");
         keep(None, None, "没有文件");
         fs::write(folder.join("half.tmp"), "OVID1").unwrap();
         fs::write(folder.join("odd.unsaved"), "something else").unwrap();
         let want = [
             (Some(gone), Some(1), String::new()),
+            (Some(a.clone()), None, String::new()),
             (Some(a), Some(1), "SAVED".into()),
             (None, None, "没有文件".into()),
         ];
         assert_eq!(left(&folder), want);
         assert_eq!(left(&folder), want, "until it is saved");
-        assert_eq!(texts(&folder).len(), 3, "the needless ones are gone");
+        assert_eq!(texts(&folder).len(), 4, "the needless ones are gone");
     }
 
     #[test]
