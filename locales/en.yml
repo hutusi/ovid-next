@@ -1,0 +1,36 @@
+menu:
+  file: File
+  open: Open…
+  save: Save
+  edit: Edit
+  undo: Undo
+  redo: Redo
+  cut: Cut
+  copy: Copy
+  paste: Paste
+  select_all: Select All
+  view: View
+  match_mac: Match the Mac
+  light: Light
+  dark: Dark
+  bigger: Larger Text
+  smaller: Smaller Text
+  quit: Quit Ovid
+page:
+  empty: Start writing
+  untitled: Untitled
+  words: "%{n} words"
+  characters: "%{n} 字"
+save:
+  changed: This piece was changed in another app.
+  taken: "There is already a file called “%{name}” there."
+  missing: This piece is no longer where it was.
+  failed: "Couldn’t save: %{why}"
+  keep_mine: Keep mine
+  replace: Replace it
+  elsewhere: Save somewhere else…
+  use_other: Use the other
+  write_again: Save it again
+open:
+  not_text: "%{name} isn’t text that Ovid can read."
+  failed: "Couldn’t open %{name}: %{why}"

@@ -1,0 +1,19 @@
+[package]
+name = "ovid-text"
+version.workspace = true
+edition = "2021"
+publish.workspace = true
+license = "Apache-2.0"
+
+[dependencies]
+# LF/CRLF/CR line breaks only (no Unicode line separators), matching the editor.
+ropey = { version = "1", default-features = false, features = ["cr_lines", "simd"] }
+# Caret moves and Backspace/Delete step by extended grapheme cluster.
+unicode-segmentation = "1.13"
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

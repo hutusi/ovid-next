@@ -1,0 +1,48 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+publish = false
+license = "MIT"
+
+[workspace.dependencies]
+ovid-text = { path = "crates/ovid-text" }
+ovid-markdown = { path = "crates/ovid-markdown" }
+ovid-editor = { path = "crates/ovid-editor" }
+ovid-library = { path = "crates/ovid-library" }
+
+# Kit's API is stable from 1.0, but it moves GPUI itself in minor releases,
+# so both are pinned and updated together, on purpose.
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
+gpui = { version = "=0.3.0", default-features = false }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit"] }
+
+anyhow = "1"
+proptest = "1"
+tempfile = "3"
+icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
+unicode-segmentation = "1.13"
+
+# A panic in the editor loses words. These three are where panics come from.
+[workspace.lints.clippy]
+string_slice = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+
+# Text shaping, layout and parsing run on every key press. Optimized in debug
+# builds too, so the app being tried has its real speed.
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"
