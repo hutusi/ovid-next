@@ -387,8 +387,11 @@ impl PieceWindow {
         self.place = Some(Place { path, expected });
         window.set_window_title(&self.title());
         self.trouble = None;
-        self.save(cx);
+        // First of all, or a crash could still bring the words back to the
+        // file they were kept out of.
         self.keep(cx);
+        self.journal.finish();
+        self.save(cx);
         cx.notify();
     }
 

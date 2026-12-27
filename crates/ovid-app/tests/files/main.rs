@@ -553,6 +553,29 @@ fn what_was_undone_before_closing_stays_undone(cx: &mut TestAppContext) {
     assert!(journal::take(journals.path()).unwrap().1.is_empty());
 }
 
+/// Wherever Ovid ends after that, even at once.
+#[gpui::test]
+fn what_is_saved_elsewhere_leaves_the_old_file_alone(cx: &mut TestAppContext) {
+    let journals = TempDir::new().unwrap();
+    let (folder, path) = piece("原文");
+    let elsewhere = TempDir::new().unwrap();
+    let other = elsewhere.path().join("b.md");
+    let (view, cx) = open_with(Some(&path), Journal::new(journals.path()), cx);
+    allow(folder.path(), false);
+    write_at(&view, 0, "我的", cx);
+    wait(cx);
+    view.read_with(cx, |v, _| v.journal().finish());
+    press("elsewhere", cx);
+    choose(&other, cx);
+    cx.run_until_parked();
+    allow(folder.path(), true);
+    assert_eq!(on_disk(&other), "我的原文");
+    // Not asking the journal to finish: a crash doesn't either.
+    let left = journal::take(journals.path()).unwrap().1;
+    let left: Vec<_> = left.into_iter().map(|(_, unsaved)| unsaved.file).collect();
+    assert_eq!(left, []);
+}
+
 /// Another app may have changed the file since, before or after Ovid ended.
 #[gpui::test]
 fn what_comes_back_replaces_nobody_elses_words(cx: &mut TestAppContext) {
