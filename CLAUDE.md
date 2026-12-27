@@ -1,0 +1,88 @@
+# Ovid
+
+A local writing app for the Mac, in Rust on GPUI. Writing comes first; Amytis is
+one of several places a piece can be sent. The old app, in Tauri and React, is
+in `../ovid-claude`: read it, never change it.
+
+## Commands
+
+```sh
+cargo run -p ovid-app -- piece.md           # the app, on one file
+cargo test --workspace                      # always the whole workspace, see below
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo deny check licenses bans sources
+
+# What it looks like, without a window
+cargo run -p ovid-app --example shots -- <folder>
+# How long a key takes in a 100,000-字 piece
+cargo run --release -p ovid-app --example speed
+# Real writing must come back byte for byte; works on a copy
+OVID_CORPUS=<folder> cargo test -p ovid-app --test files -- --ignored
+```
+
+All of the first group must pass before a commit. Testing one crate with `-p`
+turns on fewer features, so Cargo builds GPUI a second time; use `--workspace`.
+
+## Crates
+
+| Crate | Holds |
+|---|---|
+| `ovid-text` | The buffer: exact bytes, undo, crash journal |
+| `ovid-markdown` | What the text means: blocks, marks, tags, word count |
+| `ovid-editor` | The page: layout, caret, selection, input methods. Plain `gpui` only |
+| `ovid-library` | Files on disk |
+| `ovid-app` | Windows, menus, preferences, on GPUI Kit |
+
+The first two know nothing of GPUI. In `ovid-editor`, `page.rs` decides what
+each line is and how much space it gets, `line.rs` sets one line of text,
+`breaks.rs` divides it into rows, `editor.rs` holds the state and the commands,
+`input.rs` talks to input methods and `element.rs` paints.
+
+## Rules
+
+- **The file's own text is the document.** Nothing is parsed and written back.
+  Opening, looking and saving never change a byte the writer didn't.
+- **Never lose words.** A save says what it expects to find on disk
+  (`file::Expected`) and gives way to another app's change. What the writer
+  agrees to replace is the version they were told about, not whatever is there
+  when they answer. A page is unsaved from the moment a save starts until it is
+  known to have worked: `Editor::begin_save` gives the text together with the
+  state it is, and only that state is then saved. Only one save is under way at
+  a time. A window with unsaved words doesn't close, and one that can't be
+  asked counts as having some.
+- **What an input method commits is only text.** No Markdown rule, shortcut or
+  automatic edit may act on it. What it shows before that isn't text at all:
+  `Editor::snapshot` leaves it out, and no command does anything until the word
+  is done. Register commands with `Editor::command`, which sees to that.
+- **Test what happens in between.** Saving, typing, composing, undoing and
+  quitting each work alone; bugs are where they meet.
+  `ovid-app/tests/files/any_order.rs` does them in any order, with saves left
+  halfway. A new action belongs in it.
+- **No test may depend on how fast the computer is.** Hold things still, or run
+  them one by one.
+- **No punctuation at the start of a row** that belongs to the row before, and
+  no opening quote or bracket at the end of one.
+- **Nothing runs when nobody is writing.** The caret stops blinking after a
+  while; there are no polling timers.
+- Tests write only to temporary folders, never to real writing.
+- Every text on screen is in both `locales/en.yml` and `locales/zh-CN.yml`.
+- Dependencies are permissive or MPL-2.0; `deny.toml` checks it.
+- `gpui`, `gpui_platform` and `gpui-kit` are pinned exactly. Upgrade them
+  together, on a branch of their own.
+
+## Left alone on purpose
+
+These can happen, but hardly ever do, and guarding against them costs more code
+than it is worth. Don't add any without a case from real use; a comment will do.
+
+- Another app writes the file in the last fraction of a millisecond of a save,
+  after Ovid has looked at it. Its text is then replaced.
+- Another program changes Ovid's own `.~….tmp` file during a save.
+- A file keeps its permissions when Ovid saves it, and a new one has the usual
+  ones, whatever the piece had before: after "Save it again", in a new place,
+  or when another app has put its own file there. A folder shared through an
+  access list shares what is saved in it.
+- A link that leads nowhere is replaced by the file.
+- "Use the other" takes the file as it is then, even if it has changed again
+  since the question. The page shows it, and undo brings back the writer's own.
