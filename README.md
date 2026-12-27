@@ -24,5 +24,10 @@ Text is set in Source Serif 4 and Noto Serif SC, which come with the app.
 [CLAUDE.md](CLAUDE.md) has the commands, how the code is laid out and the rules
 it keeps to.
 
+## Licence
+
+Ovid is under the [MIT licence](LICENSE), except for what others made:
 `ovid-text` and `ovid-markdown` began as part of
-[MarkAround](https://github.com/mlperrott/mark-around); see [NOTICE](NOTICE).
+[MarkAround](https://github.com/mlperrott/mark-around) and stay under Apache
+2.0, and the fonts are under the SIL Open Font License. [NOTICE](NOTICE) says
+whose they are and goes with every copy of the app.
