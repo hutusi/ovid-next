@@ -20,6 +20,8 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
 - **Saving by itself**, once a piece has a file: a second after the last key,
   and at least every five while writing goes on. A window with unsaved words
   doesn't close.
+- **Words survive a crash**: what wasn't saved is back the next time Ovid opens,
+  also after quitting from the Dock or logging out.
 - **Changes from other apps are kept**: when a file was changed, moved away or
   already exists, Ovid asks what to do.
 - **Source Serif 4 and Noto Serif SC** come with the app. ⌘+ and ⌘− change the

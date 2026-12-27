@@ -8,6 +8,7 @@ use gpui::{
 };
 use ovid_app::piece::{PieceWindow, Save};
 use ovid_editor::actions;
+use ovid_text::journal::{self, Journal};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -32,9 +33,17 @@ fn open_window<'a>(
     path: Option<&Path>,
     cx: &'a mut TestAppContext,
 ) -> (Entity<PieceWindow>, &'a mut VisualTestContext) {
+    open_with(path, Journal::new(Path::new("/nowhere")), cx)
+}
+
+fn open_with<'a>(
+    path: Option<&Path>,
+    journal: Journal,
+    cx: &'a mut TestAppContext,
+) -> (Entity<PieceWindow>, &'a mut VisualTestContext) {
     let path = path.map(Path::to_owned);
     let (view, cx) = cx.add_window_view(|window, cx| {
-        let view = PieceWindow::new(path, window, cx);
+        let view = PieceWindow::new(path, journal, window, cx);
         window.focus(
             &gpui::Focusable::focus_handle(view.editor().read(cx), cx),
             cx,
@@ -43,6 +52,20 @@ fn open_window<'a>(
     });
     cx.run_until_parked();
     (view, cx)
+}
+
+/// Open the piece that was left behind in `journals`, as the next start does.
+fn open_left<'a>(
+    journals: &Path,
+    cx: &'a mut TestAppContext,
+) -> Option<(Entity<PieceWindow>, &'a mut VisualTestContext)> {
+    let (hold, mut left) = journal::take(journals).unwrap();
+    hold.opened();
+    assert!(left.len() < 2);
+    let (journal, unsaved) = left.pop()?;
+    let (view, cx) = open_with(unsaved.file.as_deref(), journal, cx);
+    view.update(cx, |v, cx| v.bring_back(&unsaved, cx));
+    Some((view, cx))
 }
 
 fn write_at(view: &Entity<PieceWindow>, at: usize, text: &str, cx: &mut VisualTestContext) {
@@ -495,6 +518,53 @@ fn the_dock_and_a_logout_save_first(cx: &mut TestAppContext) {
     write_at(&view, 0, "我", cx);
     cx.update(|_, cx| cx.defer(|cx| cx.shutdown()));
     assert_eq!(on_disk(&path), "我写作");
+}
+
+#[gpui::test]
+fn what_no_file_has_comes_back_after_the_dock_quits(cx: &mut TestAppContext) {
+    let journals = TempDir::new().unwrap();
+    quit_key(cx);
+    let (view, app) = open_with(None, Journal::new(journals.path()), cx);
+    write_at(&view, 0, "没有文件", app);
+    compose(&view, "ci", app);
+    app.update(|_, cx| cx.defer(|cx| cx.shutdown()));
+    drop(view);
+
+    let mut next = TestAppContext::single();
+    let (view, app) = open_left(journals.path(), &mut next).unwrap();
+    assert_eq!(page(&view, app), "没有文件", "without the unfinished word");
+    assert!(!may_close(&view, app), "it still has no file");
+    app.dispatch_action(actions::Undo);
+    assert_eq!(page(&view, app), "");
+    next.quit();
+}
+
+/// Another app may have changed the file since, before or after Ovid ended.
+#[gpui::test]
+fn what_comes_back_replaces_nobody_elses_words(cx: &mut TestAppContext) {
+    let journals = TempDir::new().unwrap();
+    let (_folder, path) = piece("原文");
+    let (view, app) = open_with(Some(&path), Journal::new(journals.path()), cx);
+    write_at(&view, 0, "我的", app);
+    view.read_with(app, |v, _| v.journal().finish());
+    app.update(|window, _| window.remove_window());
+    drop(view);
+    fs::write(&path, "别处改的").unwrap();
+
+    let (view, app) = open_left(journals.path(), cx).unwrap();
+    assert_eq!(page(&view, app), "我的原文");
+    wait(app);
+    assert_eq!(on_disk(&path), "别处改的");
+    assert!(view.read_with(app, |v, _| v.asks_about().is_some()));
+    app.dispatch_action(actions::Undo);
+    assert_eq!(page(&view, app), "别处改的");
+    app.dispatch_action(actions::Redo);
+    press("keep_mine", app);
+    wait(app);
+    assert_eq!(on_disk(&path), "我的原文");
+    // It is in the file now, so nothing is left for the next start.
+    view.read_with(app, |v, _| v.journal().finish());
+    assert!(journal::take(journals.path()).unwrap().1.is_empty());
 }
 
 /// Opens every file of a copy of `OVID_CORPUS`, writes a character in it,

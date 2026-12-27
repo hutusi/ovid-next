@@ -12,6 +12,7 @@ use ovid_editor::{Editor, EditorEvent, PageStyle};
 use ovid_library::file::{self, Expected, SaveError, Version};
 use ovid_markdown::count::{Count, count};
 use ovid_markdown::front_matter;
+use ovid_text::journal::{Journal, Unsaved};
 use ovid_text::{Buffer, State};
 use rust_i18n::t;
 use std::path::{Path, PathBuf};
@@ -72,6 +73,8 @@ pub struct PieceWindow {
     /// The panel that asks for a place is open.
     asking: bool,
     trouble: Option<Trouble>,
+    /// Holds whatever isn't in the file.
+    journal: Journal,
     /// The save under way. There is never more than one.
     saving: Option<Saving>,
     save_later: Option<Task<()>>,
@@ -85,7 +88,12 @@ pub struct PieceWindow {
 }
 
 impl PieceWindow {
-    pub fn new(path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        path: Option<PathBuf>,
+        journal: Journal,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let (buffer, place, trouble) = match path.map(open) {
             Some(Ok((buffer, place))) => (buffer, Some(place), None),
             Some(Err(trouble)) => (Buffer::new(), None, Some(trouble)),
@@ -108,6 +116,7 @@ impl PieceWindow {
             place,
             asking: false,
             trouble,
+            journal,
             saving: None,
             save_later: None,
             unsaved_since: None,
@@ -122,8 +131,30 @@ impl PieceWindow {
         this
     }
 
+    /// Put back the words that were in the journal, as one undoable step. The
+    /// page is unsaved, undone or not, until a save has looked at the file: it
+    /// may have changed since.
+    pub fn bring_back(&mut self, unsaved: &Unsaved, cx: &mut Context<Self>) {
+        if let Some(place) = &mut self.place {
+            place.expected = match unsaved.version {
+                Some(version) => Expected::Version(Version(version)),
+                None => Expected::Nothing,
+            };
+        }
+        self.editor.update(cx, |e, cx| {
+            // It was a page before, so it can't fail to be one now.
+            let _ = e.reload(&unsaved.text.bytes(), cx);
+            e.begin_save();
+        });
+        self.save_soon(cx);
+    }
+
     pub fn editor(&self) -> &Entity<Editor> {
         &self.editor
+    }
+
+    pub fn journal(&self) -> &Journal {
+        &self.journal
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -155,7 +186,22 @@ impl PieceWindow {
                 cx.notify();
             });
         }));
+        self.keep(cx);
         self.save_soon(cx);
+    }
+
+    /// Have the journal hold what the file doesn't.
+    fn keep(&self, cx: &Context<Self>) {
+        let editor = self.editor.read(cx);
+        let expected = self.place.as_ref().map(|place| place.expected);
+        self.journal.keep(editor.is_dirty().then(|| Unsaved {
+            file: self.path().map(Path::to_owned),
+            version: match expected {
+                Some(Expected::Version(version)) => Some(version.0),
+                _ => None,
+            },
+            text: editor.snapshot(),
+        }));
     }
 
     /// Whether the window tells the writer that the piece isn't saved.
@@ -208,8 +254,7 @@ impl PieceWindow {
         self.save_later = None;
         let (text, state) = self.editor.update(cx, |e, _| e.begin_save());
         let saving = cx.background_spawn(async move {
-            let bytes: Vec<u8> = text.saved_chunks().flatten().copied().collect();
-            match file::save(&path, &bytes, expected) {
+            match file::save(&path, &text.bytes(), expected) {
                 Ok(version) => Ok((version, state)),
                 Err(e) => Err(Trouble::of(e, expected)),
             }
@@ -238,6 +283,7 @@ impl PieceWindow {
             }
             Err(trouble) => Some(trouble),
         };
+        self.keep(cx);
         // Written during a save so slow that the next one was due before its
         // end, as on a disk that has to wake up.
         if self.unsaved_since.is_some() {
@@ -257,8 +303,8 @@ impl PieceWindow {
     }
 
     /// Have everything in the file before returning. False when some words
-    /// are only here, which nothing but the writer can change.
-    pub fn write_now(&mut self, cx: &mut Context<Self>) -> bool {
+    /// are not, which nothing but the writer can change.
+    fn write_now(&mut self, cx: &mut Context<Self>) -> bool {
         self.finish_save(cx);
         let editor = self.editor.read(cx);
         if !editor.is_dirty() {
@@ -273,6 +319,13 @@ impl PieceWindow {
         self.save(cx);
         self.finish_save(cx);
         self.trouble.is_none()
+    }
+
+    /// The app is ending, and nobody can be asked. What can't be saved comes
+    /// back with the next start.
+    pub fn end(&mut self, cx: &mut Context<Self>) {
+        self.write_now(cx);
+        self.journal.finish();
     }
 
     /// Ask for a place for the piece.
@@ -371,6 +424,7 @@ impl PieceWindow {
             },
             Err(e) => Some(Trouble::Failed(e.to_string().into())),
         };
+        self.keep(cx);
         cx.notify();
     }
 

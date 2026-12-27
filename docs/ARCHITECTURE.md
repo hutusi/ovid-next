@@ -22,7 +22,7 @@ ovid-app ──┬── ovid-editor ──┬── ovid-markdown
 
 | Crate | Holds | Knows GPUI |
 |---|---|---|
-| `ovid-text` | The buffer: exact bytes, undo, which state is saved, crash journal | no |
+| `ovid-text` | The buffer: exact bytes, undo, which state is saved. The journal | no |
 | `ovid-markdown` | What the text means: blocks, marks, tags, front matter, length | no |
 | `ovid-library` | Reading and saving files | no |
 | `ovid-editor` | The page: layout, caret, selection, input methods | plain `gpui` only |
@@ -30,8 +30,7 @@ ovid-app ──┬── ovid-editor ──┬── ovid-markdown
 
 `ovid-text` and `ovid-markdown` began as MarkAround's
 ([ADR 0003](adr/0003-copy-markarounds-buffer-and-parser.md)) and hold a few
-things the app doesn't use yet: the crash journal (`journal`, `journal_writer`,
-`left_behind`), `alerts`, `format` and `outline`.
+things the app doesn't use yet: `alerts`, `format` and `outline`.
 
 ### Inside the editor
 
@@ -59,6 +58,7 @@ things the app doesn't use yet: the crash journal (`journal`, `journal_writer`,
 - **State**: which point in the undo history the page is at. A save is of one
   state.
 - **Version**: a hash of what a file held when Ovid last read or wrote it.
+- **Journal**: a file with the words of one window that aren't saved.
 
 Offsets are in bytes of the text. macOS counts in UTF-16, and `input.rs` is the
 only place that converts.
@@ -101,12 +101,19 @@ When another app has changed the file, moved it away, or has one at the place
 chosen for a new piece, saving stops and the window asks. `Trouble` in `piece.rs`
 lists what it can ask.
 
-## Quitting
+## Quitting and crashes
 
 ⌘Q and closing a window ask each piece first, and stop if one has words that
 can't be saved. The Dock and a logout don't ask an app; they only tell it. Ovid
-then saves what it can. A piece without a file, or one still waiting for an
-answer, is lost: the crash journal that would keep it is not connected yet.
+then saves what it can.
+
+Whatever isn't in a file is in a journal
+([ADR 0008](adr/0008-a-journal-for-each-window.md)). `PieceWindow::keep` tells it
+after every change and every save, and a thread writes it a quarter of a second
+later to `~/Library/Application Support/Ovid/Unsaved`. When Ovid starts,
+`journal::take` finds what was left there and `PieceWindow::bring_back` puts it
+back. Two Ovids can run at once: each holds a lock, and only one that is alone
+takes what it finds.
 
 ## Tests
 
@@ -114,7 +121,7 @@ answer, is lost: the crash journal that would keep it is not connected yet.
 |---|---|
 | In each file, and `ovid-editor/src/tests.rs` | The parts by themselves; the editor with real key presses and a simulated input method |
 | `ovid-app/tests/files/main.rs` | A window and its file: saving, conflicts, closing |
-| `ovid-app/tests/files/any_order.rs` | All of that in random order, with saves left halfway |
+| `ovid-app/tests/files/any_order.rs` | All of that in random order, with saves left halfway and Ovid ending at any moment |
 
 What the tests can't show is how a real input method feels. That has to be tried
 by hand.

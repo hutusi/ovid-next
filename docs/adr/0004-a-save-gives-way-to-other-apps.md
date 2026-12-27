@@ -7,8 +7,8 @@
 
 Pieces are plain files, so other apps change them too: another editor, Git, a
 sync service. A crash or a full disk can come in the middle of a save. Neither
-may cost anyone what is already in a file. Words that are in none yet are for
-crash recovery, which is on the [roadmap](../../ROADMAP.md).
+may cost anyone what is already in a file. Words that are in none yet are kept
+by the journal ([ADR 0008](0008-a-journal-for-each-window.md)).
 
 ## Decision
 

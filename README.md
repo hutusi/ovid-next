@@ -17,7 +17,7 @@ cargo run --release -p ovid-app -- "path/to/a piece.md"
 
 Without a file it opens an empty page and asks for a place when you save.
 
-Don't keep important writing in it yet: there is no crash recovery.
+It is new, so keep a copy of important writing.
 
 Text is set in Source Serif 4 and Noto Serif SC, which come with the app.
 

@@ -35,6 +35,10 @@ enum Step {
     /// Press one of the answers there are, if any.
     Press(usize),
     Close,
+    /// Ovid ends, told to or not, and is started again.
+    End {
+        told: bool,
+    },
 }
 
 fn step() -> impl Strategy<Value = Step> {
@@ -62,6 +66,7 @@ fn step() -> impl Strategy<Value = Step> {
         3 => prop::option::weighted(0.8, 0usize..2).prop_map(Step::Choose),
         3 => (0usize..3).prop_map(Step::Press),
         1 => Just(Step::Close),
+        2 => any::<bool>().prop_map(|told| Step::End { told }),
     ]
 }
 
@@ -87,9 +92,10 @@ fn answers(cx: &mut VisualTestContext) -> Vec<&'static str> {
 }
 
 /// A window, the files it may write, and what should be so of them.
-struct Model<'a> {
+struct Model {
     view: Entity<PieceWindow>,
-    cx: &'a mut VisualTestContext,
+    cx: VisualTestContext,
+    journals: PathBuf,
     paths: Vec<PathBuf>,
     /// What each file held when Ovid last read or wrote it, and when anyone
     /// last did.
@@ -102,19 +108,20 @@ struct Model<'a> {
     accepted: String,
 }
 
-impl Model<'_> {
+fn held(paths: &[PathBuf]) -> Vec<Option<String>> {
+    let read = |path| fs::read_to_string(path).ok();
+    paths.iter().map(read).collect()
+}
+
+impl Model {
     fn look(&mut self) {
-        self.now = self
-            .paths
-            .iter()
-            .map(|p| fs::read_to_string(p).ok())
-            .collect();
+        self.now = held(&self.paths);
     }
 
     fn accept(&mut self) {
-        self.accepted += &page(&self.view, self.cx);
-        let editor = self.view.read_with(self.cx, |v, _| v.editor().clone());
-        editor.update_in(self.cx, |e, window, cx| e.unmark_text(window, cx));
+        self.accepted += &page(&self.view, &mut self.cx);
+        let editor = self.view.read_with(&self.cx, |v, _| v.editor().clone());
+        editor.update_in(&mut self.cx, |e, window, cx| e.unmark_text(window, cx));
     }
 
     fn choose(&mut self, place: Option<usize>) {
@@ -125,20 +132,68 @@ impl Model<'_> {
 
     /// Give an answer, having read what the window says.
     fn press(&mut self, answer: &'static str) {
-        let about = self.view.read_with(self.cx, |v, _| v.asks_about());
+        let about = self.view.read_with(&self.cx, |v, _| v.asks_about());
         match answer {
             "keep_mine" | "replace" => self.agreed.push(Expected::Version(about.unwrap())),
             "write_again" => self.agreed.push(Expected::Nothing),
             _ => {}
         }
-        press(answer, self.cx);
+        press(answer, &mut self.cx);
         let taken = |v: &PieceWindow| (!v.has_trouble()).then(|| v.path().map(Path::to_owned));
         if answer == "use_other"
-            && let Some(path) = self.view.read_with(self.cx, |v, _| taken(v)).flatten()
+            && let Some(path) = self.view.read_with(&self.cx, |v, _| taken(v)).flatten()
         {
             let n = self.paths.iter().position(|p| *p == path).unwrap();
             self.known[n] = self.now[n].clone();
         }
+    }
+
+    /// Ovid ends, with whatever it was doing, and is started again.
+    fn end(mut self, told: bool) -> Result<Self, TestCaseError> {
+        if told {
+            self.view.update(&mut self.cx, |v, cx| v.end(cx));
+            self.check(false)?;
+        }
+        let (text, path, saved) = self.view.read_with(&self.cx, |v, cx| {
+            v.journal().finish();
+            let e = v.editor().read(cx);
+            let path = v.path().map(Path::to_owned);
+            (e.snapshot().text(), path, !e.is_dirty())
+        });
+        self.cx.update(|window, _| window.remove_window());
+        drop(self.view);
+        if self.cx.did_prompt_for_new_path() {
+            self.cx.simulate_new_path_selection(|_| None);
+        }
+        // A save that was under way just made it.
+        self.cx.run_until_parked();
+        self.now = held(&self.paths);
+
+        let mut app = self.cx.cx.clone();
+        let left = open_left(&self.journals, &mut app);
+        let came_back = left.is_some();
+        let (view, cx) = left.unwrap_or_else(|| {
+            let journal = Journal::new(&self.journals);
+            // Not `app`, which is still lent to what might have been left.
+            open_with(path.as_deref(), journal, &mut self.cx.cx)
+        });
+        prop_assert!(!(saved && came_back), "{text:?} was saved, and came back");
+        let now = page(&view, cx);
+        prop_assert!(
+            now == text || !came_back && (saved || text.trim().is_empty()),
+            "{text:?} came back as {now:?}"
+        );
+        let window = cx.update(|window, _| window.window_handle());
+        let cx = VisualTestContext::from_window(window, cx);
+        if let Some(n) = self.paths.iter().position(|p| Some(p) == path.as_ref()) {
+            if !came_back {
+                self.known[n] = self.now[n].clone();
+            } else if self.now[n].is_none() {
+                // Ovid may have ended before it knew that it had made the file.
+                self.agreed.push(Expected::Nothing);
+            }
+        }
+        Ok(Self { view, cx, ..self })
     }
 
     /// Check what Ovid has done to the files since the last look, and that
@@ -162,7 +217,7 @@ impl Model<'_> {
             prop_assert!(now.is_some(), "a file was removed: {before:?}");
             self.known[n] = now.clone();
         }
-        let (clean, text, path) = self.view.read_with(self.cx, |v, cx| {
+        let (clean, text, path) = self.view.read_with(&self.cx, |v, cx| {
             let e = v.editor().read(cx);
             let path = v.path().map(Path::to_owned);
             (!e.is_dirty(), e.snapshot().text(), path)
@@ -175,9 +230,12 @@ impl Model<'_> {
             "{text:?} has a word that was never accepted"
         );
         if clean || closes {
-            let held = path
-                .and_then(|path| self.paths.iter().position(|p| *p == path))
-                .and_then(|n| self.known[n].as_ref());
+            let n = path.and_then(|path| self.paths.iter().position(|p| *p == path));
+            // Another app may have written those very words.
+            if let Some(n) = n.filter(|&n| self.now[n].as_ref() == Some(&text)) {
+                self.known[n] = Some(text.clone());
+            }
+            let held = n.and_then(|n| self.known[n].as_ref());
             prop_assert!(
                 held == Some(&text) || held.is_none() && text.trim().is_empty(),
                 "{text:?} is called saved, but {held:?} was"
@@ -213,13 +271,17 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
         let asked = [Step::Type("写"), Step::Write(0), Step::Pass(1100)];
         steps.splice(..0, asked);
     }
+    let journals = TempDir::new().unwrap();
     let mut single = TestAppContext::single();
     let first = (start != Start::Untitled).then_some(paths[0].as_path());
-    let (view, cx) = open_window(first, &mut single);
+    let journal = Journal::new(journals.path());
+    let (view, cx) = open_with(first, journal, &mut single);
+    let window = cx.update(|window, _| window.window_handle());
     cx.write_to_clipboard(ClipboardItem::new_string("贴".into()));
     let mut model = Model {
         view,
-        cx,
+        cx: VisualTestContext::from_window(window, cx),
+        journals: journals.path().to_owned(),
         paths,
         known: vec![],
         now: vec![],
@@ -234,15 +296,15 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
         let name = format!("{step:?}");
         let mut closes = false;
         match step {
-            Step::Type(text) => commit(&model.view, text, model.cx),
+            Step::Type(text) => commit(&model.view, text, &mut model.cx),
             Step::Compose(text) => {
                 let text = text.replace('x', &own_character(n).to_string());
-                compose(&model.view, &text, model.cx);
+                compose(&model.view, &text, &mut model.cx);
             }
             Step::Accept => model.accept(),
             Step::Do(name) => {
                 let action = model.cx.update(|_, cx| cx.build_action(name, None));
-                at_once(model.cx, vec![action.unwrap()]);
+                at_once(&mut model.cx, vec![action.unwrap()]);
             }
             Step::Run(tasks) => {
                 for _ in 0..tasks {
@@ -272,12 +334,13 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
                 }
             }
             Step::Press(n) => {
-                let there = answers(model.cx);
+                let there = answers(&mut model.cx);
                 if let Some(answer) = there.get(n % there.len().max(1)) {
                     model.press(answer);
                 }
             }
-            Step::Close => closes = may_close(&model.view, model.cx),
+            Step::Close => closes = may_close(&model.view, &mut model.cx),
+            Step::End { told } => model = model.end(told)?,
         }
         model
             .check(closes)
@@ -290,16 +353,16 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
     model.accept();
     for round in 0.. {
         for _ in 0..3 {
-            wait(model.cx);
+            wait(&mut model.cx);
         }
         model.check(false)?;
-        let (dirty, path) = model.view.read_with(model.cx, |v, cx| {
+        let (dirty, path) = model.view.read_with(&model.cx, |v, cx| {
             (v.editor().read(cx).is_dirty(), v.path().is_some())
         });
         if path && !dirty {
             break;
         }
-        let there = answers(model.cx);
+        let there = answers(&mut model.cx);
         prop_assert!(round < 8, "no way out, with {there:?}");
         if model.cx.did_prompt_for_new_path() {
             model.choose(Some(2));
@@ -307,7 +370,7 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
             model.press(answer);
         } else {
             prop_assert!(!path, "it isn't saved, and the writer isn't told");
-            at_once(model.cx, vec![Box::new(Save)]);
+            at_once(&mut model.cx, vec![Box::new(Save)]);
         }
     }
     single.quit();

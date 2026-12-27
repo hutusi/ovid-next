@@ -9,6 +9,7 @@ use ovid_app::fonts;
 use ovid_app::piece::PieceWindow;
 use ovid_app::theme::Appearance;
 use ovid_editor::actions;
+use ovid_text::journal::Journal;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -48,8 +49,9 @@ fn main() -> anyhow::Result<()> {
             fonts::load(cx);
         });
         let path = samples.join(sample);
+        let journal = Journal::new(&folder.join("nowhere"));
         let window = cx.open_window(size(px(wide), px(900.)), |window, cx| {
-            let view = cx.new(|cx| PieceWindow::new(Some(path), window, cx));
+            let view = cx.new(|cx| PieceWindow::new(Some(path), journal, window, cx));
             let focus = view.read(cx).editor().focus_handle(cx);
             window.focus(&focus, cx);
             window.activate_window();
