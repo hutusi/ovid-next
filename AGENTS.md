@@ -98,8 +98,11 @@ than it is worth. Don't add any without a case from real use; a comment will do.
   again that another app has removed since.
 - A second Ovid, started while the first opens what a crash left behind, takes
   away the mark that keeps a page from ending Ovid at every start. It is back at
-  the start after.
-- If the journal can't be written, nobody is told. The next change tries again.
+  the start after. Three that start in the same instant can open the same words.
+- If the journal can't be written, nobody is told, and nothing waits: a save to
+  another disk may be the way out. The next change tries again. A crash before
+  that brings back what the journal held, for the file it belonged to then.
+- The journals have the usual permissions. `~/Library` is closed to others.
 - A link that leads nowhere is replaced by the file.
 - "Use the other" takes the file as it is then, even if it has changed again
   since the question. The page shows it, and undo brings back the writer's own.
