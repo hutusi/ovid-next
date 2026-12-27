@@ -17,12 +17,15 @@ cargo run --release -p ovid-app -- "path/to/a piece.md"
 
 Without a file it opens an empty page and asks for a place when you save.
 
+Don't keep important writing in it yet: there is no crash recovery.
+
 Text is set in Source Serif 4 and Noto Serif SC, which come with the app.
 
 ## Work on it
 
-[AGENTS.md](AGENTS.md) has the commands, how the code is laid out and the rules
-it keeps to.
+- [AGENTS.md](AGENTS.md): the commands and the rules, for people and for coding
+  agents
+- [Roadmap](ROADMAP.md) and [changelog](CHANGELOG.md)
 
 ## Licence
 
