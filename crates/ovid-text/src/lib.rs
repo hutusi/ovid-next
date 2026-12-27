@@ -5,8 +5,6 @@
 //! exactly when no edits were made.
 
 pub mod journal;
-pub mod journal_writer;
-pub mod left_behind;
 
 use ropey::Rope;
 use std::collections::VecDeque;
@@ -86,6 +84,14 @@ impl Snapshot {
     pub fn saved_chunks(&self) -> impl Iterator<Item = &[u8]> {
         let bom = self.bom.then_some(BOM);
         bom.into_iter().chain(self.rope.chunks().map(str::as_bytes))
+    }
+
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.rope.len_bytes() + BOM.len());
+        for chunk in self.saved_chunks() {
+            out.extend_from_slice(chunk);
+        }
+        out
     }
 }
 
@@ -304,11 +310,7 @@ impl Buffer {
     }
 
     pub fn save_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(self.rope.len_bytes() + BOM.len());
-        for chunk in self.snapshot().saved_chunks() {
-            out.extend_from_slice(chunk);
-        }
-        out
+        self.snapshot().bytes()
     }
 
     pub fn line_ending(&self) -> LineEnding {

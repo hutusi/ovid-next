@@ -8,6 +8,7 @@ use gpui::{
 };
 use ovid_app::fonts;
 use ovid_app::piece::PieceWindow;
+use ovid_text::journal::Journal;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -36,6 +37,7 @@ fn main() -> anyhow::Result<()> {
     }
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("long.md");
+    let journal = Journal::new(folder.path());
     std::fs::write(&path, &text)?;
 
     let mut cx = HeadlessAppContext::with_platform(
@@ -49,7 +51,7 @@ fn main() -> anyhow::Result<()> {
     });
     let started = Instant::now();
     let window = cx.open_window(size(px(960.), px(900.)), |window, cx| {
-        let view = cx.new(|cx| PieceWindow::new(Some(path), window, cx));
+        let view = cx.new(|cx| PieceWindow::new(Some(path), journal, window, cx));
         let focus = view.read(cx).editor().focus_handle(cx);
         window.focus(&focus, cx);
         view

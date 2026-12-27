@@ -6,17 +6,11 @@ one can use. What is done is in the [changelog](CHANGELOG.md).
 ## Now: an editor worth building on
 
 One window that edits one file, to find out whether writing here, in Chinese
-above all, is good enough. It works. Two things are missing before it can be
-trusted or feels quick:
-
-- **Crash recovery.** Quitting from the Dock or logging out can lose a piece that
-  has no file yet, or one that waits for an answer.
-- **Starting** takes 0.6 to 1.2 seconds. The goal is half a second.
+above all, is good enough. It works, and what isn't saved survives a crash.
+Starting still takes 0.6 to 1.2 seconds. The goal is half a second.
 
 ## 1. A place to write every day
 
-- Crash recovery, first of all
-- Checks on GitHub for every pull request
 - The library: folders, tags, a list of pieces, and Find
 - Focus, with everything but the current paragraph dimmed
 - Find and replace, an insert menu, information about a piece

@@ -5,20 +5,22 @@
 //! changed the file since it was read, it is left as it is and the writer
 //! chooses.
 
-use ovid_text::journal::content_hash;
 use std::fs::{self, File, Permissions};
 use std::io::{self, Write as _};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use tempfile::NamedTempFile;
 
-/// What a file held when it was last read or saved.
+/// What a file held when it was last read or saved, as a hash (FNV-1a) that
+/// is the same in every Ovid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Version(u64);
+pub struct Version(pub u64);
 
 impl Version {
     pub fn of(bytes: &[u8]) -> Self {
-        Self(content_hash(bytes))
+        Self(bytes.iter().fold(0xcbf29ce484222325, |hash, &byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+        }))
     }
 }
 

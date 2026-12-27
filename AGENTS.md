@@ -21,7 +21,8 @@ cargo run --release -p ovid-app --example speed
 OVID_CORPUS=<folder> cargo test -p ovid-app --test files -- --ignored
 ```
 
-All of the first group must pass before a commit. Testing one crate with `-p`
+All of the first group must pass before a commit. GitHub runs them again for
+every pull request (`.github/workflows/checks.yml`). Testing one crate with `-p`
 turns on fewer features, so Cargo builds GPUI a second time; use `--workspace`.
 
 ## Where things are
@@ -56,7 +57,8 @@ Change them in the same commit as the code.
   known to have worked: `Editor::begin_save` gives the text together with the
   state it is, and only that state is then saved. Only one save is under way at
   a time. A window with unsaved words doesn't close, and one that can't be
-  asked counts as having some.
+  asked counts as having some. Whatever isn't in the file is in the window's
+  journal: call `PieceWindow::keep` wherever that changes.
 - **What an input method commits is only text.** No Markdown rule, shortcut or
   automatic edit may act on it. What it shows before that isn't text at all:
   `Editor::snapshot` leaves it out, and no command does anything until the word
@@ -64,7 +66,7 @@ Change them in the same commit as the code.
 - **Test what happens in between.** Saving, typing, composing, undoing and
   quitting each work alone; bugs are where they meet.
   `ovid-app/tests/files/any_order.rs` does them in any order, with saves left
-  halfway. A new action belongs in it.
+  halfway and Ovid ending at any moment. A new action belongs in it.
 - **`ovid-text`, `ovid-markdown` and `ovid-library` know nothing of GPUI**, and
   `ovid-editor` only plain `gpui`, not Kit.
 - **No test may depend on how fast the computer is.** Hold things still, or run
@@ -91,6 +93,16 @@ than it is worth. Don't add any without a case from real use; a comment will do.
   ones, whatever the piece had before: after "Save it again", in a new place,
   or when another app has put its own file there. A folder shared through an
   access list shares what is saved in it.
+- A crash costs what was typed in the last quarter of a second. One that comes
+  just after a save can make Ovid ask about its own change, or make a new file
+  again that another app has removed since.
+- A second Ovid, started while the first opens what a crash left behind, takes
+  away the mark that keeps a page from ending Ovid at every start. It is back at
+  the start after. Three that start in the same instant can open the same words.
+- If the journal can't be written, nobody is told, and nothing waits: a save to
+  another disk may be the way out. The next change tries again. A crash before
+  that brings back what the journal held, for the file it belonged to then.
+- The journals have the usual permissions. `~/Library` is closed to others.
 - A link that leads nowhere is replaced by the file.
 - "Use the other" takes the file as it is then, even if it has changed again
   since the question. The page shows it, and undo brings back the writer's own.

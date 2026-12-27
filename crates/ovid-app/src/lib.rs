@@ -5,9 +5,10 @@ pub mod piece;
 pub mod theme;
 
 use gpui::{
-    App, AppContext as _, Bounds, Context, Focusable as _, KeyBinding, Menu, MenuItem,
-    PathPromptOptions, TitlebarOptions, Window, WindowBounds, WindowOptions, point, px, size,
+    App, AppContext as _, Bounds, Context, Focusable as _, Global, KeyBinding, Menu, MenuItem,
+    PathPromptOptions, Task, TitlebarOptions, Window, WindowBounds, WindowOptions, point, px, size,
 };
+use ovid_text::journal::{self, Hold, Journal, Unsaved};
 use piece::PieceWindow;
 use rust_i18n::t;
 use std::path::PathBuf;
@@ -22,8 +23,17 @@ fn choose_language() {
     rust_i18n::set_locale(if mac.starts_with("zh") { "zh-CN" } else { "en" });
 }
 
+/// Where the journals are.
+struct Journals {
+    folder: PathBuf,
+    hold: Option<Hold>,
+}
+
+impl Global for Journals {}
+
 pub fn run() {
-    let file = std::env::args_os().nth(1).map(PathBuf::from);
+    let file = std::env::args_os().nth(1);
+    let file = file.and_then(|file| std::path::absolute(file).ok());
     gpui_platform::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
@@ -48,9 +58,46 @@ pub fn run() {
             })
             .detach();
             set_menus(cx);
-            open(file, cx);
+            start(file, cx);
             cx.activate(true);
         });
+}
+
+/// Open what an Ovid that ended early left behind, and `file`. Without either,
+/// open an empty page.
+fn start(file: Option<PathBuf>, cx: &mut App) {
+    let home = std::env::home_dir().unwrap_or_default();
+    let folder = home.join("Library/Application Support/Ovid/Unsaved");
+    let (hold, left) = match journal::take(&folder) {
+        Ok((hold, left)) => (Some(hold), left),
+        Err(e) => {
+            eprintln!("ovid: a crash would lose what isn’t saved: {e}");
+            (None, vec![])
+        }
+    };
+    cx.set_global(Journals { folder, hold });
+    let more = match &file {
+        Some(_) => left.iter().all(|(_, unsaved)| unsaved.file != file),
+        None => left.is_empty(),
+    };
+    let mut windows: Vec<_> = left
+        .into_iter()
+        .map(|(journal, unsaved)| open_window(unsaved.file.clone(), journal, Some(unsaved), cx))
+        .collect();
+    if more {
+        windows.push(open(file, cx));
+    }
+    cx.spawn(async move |cx| {
+        for window in windows {
+            window.await;
+        }
+        cx.update(|cx| {
+            if let Some(hold) = &cx.global::<Journals>().hold {
+                hold.opened();
+            }
+        });
+    })
+    .detach();
 }
 
 /// Quit, unless a piece still needs the writer.
@@ -84,7 +131,10 @@ pub fn handle_quitting(cx: &mut App) {
     cx.on_action(quit);
     // The Dock and a logout don't ask first; they only say it is ending.
     cx.on_app_quit(|cx| {
-        for_each_piece(cx, |piece, _, cx| piece.write_now(cx));
+        for_each_piece(cx, |piece, _, cx| {
+            piece.end(cx);
+            true
+        });
         async {}
     })
     .detach();
@@ -99,14 +149,25 @@ fn ask_and_open(cx: &mut App) {
     });
     cx.spawn(async move |cx| {
         if let Ok(Ok(Some(paths))) = chosen.await {
-            cx.update(|cx| open(paths.into_iter().next(), cx));
+            cx.update(|cx| open(paths.into_iter().next(), cx)).await;
         }
     })
     .detach();
 }
 
 /// Open a window on `file`, or on an empty page.
-fn open(file: Option<PathBuf>, cx: &mut App) {
+fn open(file: Option<PathBuf>, cx: &mut App) -> Task<()> {
+    let journal = Journal::new(&cx.global::<Journals>().folder);
+    open_window(file, journal, None, cx)
+}
+
+/// Open a window on `file`, with the words that are in no file yet.
+fn open_window(
+    file: Option<PathBuf>,
+    journal: Journal,
+    unsaved: Option<Unsaved>,
+    cx: &mut App,
+) -> Task<()> {
     let bounds = Bounds::centered(None, size(px(960.), px(760.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -119,7 +180,10 @@ fn open(file: Option<PathBuf>, cx: &mut App) {
         ..WindowOptions::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
-        let view = cx.new(|cx| PieceWindow::new(file, window, cx));
+        let view = cx.new(|cx| PieceWindow::new(file, journal, window, cx));
+        if let Some(unsaved) = unsaved {
+            view.update(cx, |view, cx| view.bring_back(&unsaved, cx));
+        }
         let focus = view.read(cx).editor().focus_handle(cx);
         window.focus(&focus, cx);
         let closing = view.clone();
@@ -133,7 +197,6 @@ fn open(file: Option<PathBuf>, cx: &mut App) {
             eprintln!("ovid: couldn’t open a window: {e}");
         }
     })
-    .detach();
 }
 
 fn set_menus(cx: &App) {
