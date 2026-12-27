@@ -21,7 +21,7 @@ Text is set in Source Serif 4 and Noto Serif SC, which come with the app.
 
 ## Work on it
 
-[CLAUDE.md](CLAUDE.md) has the commands, how the code is laid out and the rules
+[AGENTS.md](AGENTS.md) has the commands, how the code is laid out and the rules
 it keeps to.
 
 ## Licence
