@@ -1,0 +1,120 @@
+# Architecture
+
+How Ovid works today. Why it is this way is in [adr/](adr/), what comes next in
+the [roadmap](../ROADMAP.md).
+
+## The idea
+
+The document is the text of the file, byte for byte. Everything on the page is
+worked out from that text and thrown away again. Nothing is ever turned back
+into Markdown, so there is nothing that could come back different
+([ADR 0002](adr/0002-the-files-own-text-is-the-document.md)).
+
+## Crates
+
+```
+ovid-app ──┬── ovid-editor ──┬── ovid-markdown
+           │                 └── ovid-text
+           └── ovid-library ──── ovid-text
+```
+
+`ovid-app` also uses the lower two directly. Nothing points upwards.
+
+| Crate | Holds | Knows GPUI |
+|---|---|---|
+| `ovid-text` | The buffer: exact bytes, undo, which state is saved, crash journal | no |
+| `ovid-markdown` | What the text means: blocks, marks, tags, front matter, length | no |
+| `ovid-library` | Reading and saving files | no |
+| `ovid-editor` | The page: layout, caret, selection, input methods | plain `gpui` only |
+| `ovid-app` | Windows, menus, colours, fonts, when to save, what to ask | yes, with GPUI Kit |
+
+`ovid-text` and `ovid-markdown` began as MarkAround's
+([ADR 0003](adr/0003-copy-markarounds-buffer-and-parser.md)) and hold a few
+things the app doesn't use yet: the crash journal (`journal`, `journal_writer`,
+`left_behind`), `alerts`, `format` and `outline`.
+
+### Inside the editor
+
+| File | Decides |
+|---|---|
+| `editor.rs` | The state: buffer, caret, selection, scrolling. Every command |
+| `input.rs` | What typing and input methods do to the text |
+| `page.rs` | What each line is, what it shows, and how much space it gets |
+| `line.rs` | How one line is set, and where a click in it lands |
+| `breaks.rs` | Where a line divides into rows |
+| `script.rs` | Which font each character takes |
+| `words.rs` | Where words begin and end, in Chinese too |
+| `element.rs` | Painting, and the mouse |
+
+## Words used in the code
+
+- **Piece**: one thing someone writes, in one file.
+- **Line** and **row**: a line is what the file has between two line breaks. On
+  the page it wraps into one or more rows.
+- **Block**: a Markdown paragraph, heading, list, quote or piece of code.
+- **Composing**: an input method is in the middle of a word. What it shows then
+  is **marked** text, and not part of the piece yet.
+- **Snapshot**: the text at one moment, cheap to take and safe to give to
+  another thread.
+- **State**: which point in the undo history the page is at. A save is of one
+  state.
+- **Version**: a hash of what a file held when Ovid last read or wrote it.
+
+Offsets are in bytes of the text. macOS counts in UTF-16, and `input.rs` is the
+only place that converts.
+
+## A key press
+
+1. macOS sends typing to `input.rs`: plain text, or marked text that is replaced
+   until the word is done. Shortcuts arrive as commands in `editor.rs`, which do
+   nothing while a word is being composed
+   ([ADR 0005](adr/0005-a-word-being-composed-is-not-text.md)).
+2. The buffer changes, and says which part. Only the blocks around it are parsed
+   again.
+3. For the next frame, `page.rs` describes each line on screen in a `LineSpec`:
+   its text, what kind of line it is, and which marks show. `line.rs` sets it. A
+   line whose description is unchanged is not set again.
+4. `element.rs` paints.
+
+Lines that are not on screen are not laid out. The scroll position is a line and
+a distance from its top, so an edit further up doesn't move what is being read.
+
+## A save
+
+`piece.rs` in `ovid-app` decides when: a second after the last key, at least
+every five seconds while writing goes on, on ⌘S, and before a window closes.
+
+1. `Editor::begin_save` gives the text without a half-composed word, and the
+   state it is. From here on the page counts as unsaved.
+2. In the background, `file::save` writes a new file beside the old one. It then
+   looks whether the old one still holds the version Ovid knows, gives the new
+   one the old one's permissions, Finder tags and creation date, and puts it in
+   its place ([ADR 0004](adr/0004-a-save-gives-way-to-other-apps.md)).
+3. If that worked, the state from step 1 is the saved one. If the writer has
+   typed since, the page stays unsaved. If they undo back to that state, it is
+   saved.
+
+There is only one save at a time. Closing and quitting wait for it, and then save
+what is left.
+
+When another app has changed the file, moved it away, or has one at the place
+chosen for a new piece, saving stops and the window asks. `Trouble` in `piece.rs`
+lists what it can ask.
+
+## Quitting
+
+⌘Q and closing a window ask each piece first, and stop if one has words that
+can't be saved. The Dock and a logout don't ask an app; they only tell it. Ovid
+then saves what it can. A piece without a file, or one still waiting for an
+answer, is lost: the crash journal that would keep it is not connected yet.
+
+## Tests
+
+| Where | What |
+|---|---|
+| In each file, and `ovid-editor/src/tests.rs` | The parts by themselves; the editor with real key presses and a simulated input method |
+| `ovid-app/tests/files/main.rs` | A window and its file: saving, conflicts, closing |
+| `ovid-app/tests/files/any_order.rs` | All of that in random order, with saves left halfway |
+
+What the tests can't show is how a real input method feels. That has to be tried
+by hand.

@@ -25,6 +25,8 @@ Text is set in Source Serif 4 and Noto Serif SC, which come with the app.
 
 - [AGENTS.md](AGENTS.md): the commands and the rules, for people and for coding
   agents
+- [Architecture](docs/ARCHITECTURE.md): how it works
+- [Decisions](docs/adr/): why it is this way
 - [Roadmap](ROADMAP.md) and [changelog](CHANGELOG.md)
 
 ## Licence

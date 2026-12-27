@@ -24,20 +24,26 @@ OVID_CORPUS=<folder> cargo test -p ovid-app --test files -- --ignored
 All of the first group must pass before a commit. Testing one crate with `-p`
 turns on fewer features, so Cargo builds GPUI a second time; use `--workspace`.
 
-## Crates
+## Where things are
 
-| Crate | Holds |
-|---|---|
-| `ovid-text` | The buffer: exact bytes, undo, crash journal |
-| `ovid-markdown` | What the text means: blocks, marks, tags, word count |
-| `ovid-editor` | The page: layout, caret, selection, input methods. Plain `gpui` only |
-| `ovid-library` | Files on disk |
-| `ovid-app` | Windows, menus, preferences, on GPUI Kit |
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says what each crate holds, how they
+work together and what the words in the code mean. [docs/adr/](docs/adr/) has the
+reasons: read the one that covers what you are about to change.
 
-The first two know nothing of GPUI. In `ovid-editor`, `page.rs` decides what
-each line is and how much space it gets, `line.rs` sets one line of text,
-`breaks.rs` divides it into rows, `editor.rs` holds the state and the commands,
-`input.rs` talks to input methods and `element.rs` paints.
+## Keep the documents true
+
+Change them in the same commit as the code.
+
+- **`CHANGELOG.md`**, under "Unreleased", for every feature, and every fix of
+  something that was already on `main`. Say what the writer notices, not how the
+  code changed. What they can't notice stays out.
+- **`docs/ARCHITECTURE.md`**, when what it describes changes.
+- **`docs/adr/`**, a new one for a decision that is hard to take back, or that
+  someone might undo without knowing why it was made. Number it, and keep it to
+  the context, the decision and what follows. An accepted one is not rewritten:
+  a new one takes its place, and the old one says so.
+- **`ROADMAP.md`**, when something is done or the plan changes.
+- **This file**, when a command or a rule changes.
 
 ## Rules
 
@@ -59,6 +65,8 @@ each line is and how much space it gets, `line.rs` sets one line of text,
   quitting each work alone; bugs are where they meet.
   `ovid-app/tests/files/any_order.rs` does them in any order, with saves left
   halfway. A new action belongs in it.
+- **`ovid-text`, `ovid-markdown` and `ovid-library` know nothing of GPUI**, and
+  `ovid-editor` only plain `gpui`, not Kit.
 - **No test may depend on how fast the computer is.** Hold things still, or run
   them one by one.
 - **No punctuation at the start of a row** that belongs to the row before, and
