@@ -1,0 +1,563 @@
+//! Whole windows on real files, always in a folder made for the test.
+#![allow(clippy::unwrap_used)]
+
+mod any_order;
+
+use gpui::{
+    ClipboardItem, Entity, EntityInputHandler as _, KeyBinding, TestAppContext, VisualTestContext,
+};
+use ovid_app::piece::{PieceWindow, Save};
+use ovid_editor::actions;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tempfile::TempDir;
+
+fn piece(text: &str) -> (TempDir, PathBuf) {
+    let folder = TempDir::new().unwrap();
+    let path = folder.path().join("一篇.md");
+    fs::write(&path, text).unwrap();
+    (folder, path)
+}
+
+fn open<'a>(
+    path: &Path,
+    cx: &'a mut TestAppContext,
+) -> (Entity<PieceWindow>, &'a mut VisualTestContext) {
+    open_window(Some(path), cx)
+}
+
+/// A window on `path`, or on a page with no place yet.
+fn open_window<'a>(
+    path: Option<&Path>,
+    cx: &'a mut TestAppContext,
+) -> (Entity<PieceWindow>, &'a mut VisualTestContext) {
+    let path = path.map(Path::to_owned);
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let view = PieceWindow::new(path, window, cx);
+        window.focus(
+            &gpui::Focusable::focus_handle(view.editor().read(cx), cx),
+            cx,
+        );
+        view
+    });
+    cx.run_until_parked();
+    (view, cx)
+}
+
+fn write_at(view: &Entity<PieceWindow>, at: usize, text: &str, cx: &mut VisualTestContext) {
+    let editor = view.read_with(cx, |v, _| v.editor().clone());
+    editor.update_in(cx, |e, window, cx| {
+        e.place_caret(at, cx);
+        e.replace_text_in_range(None, text, window, cx);
+    });
+}
+
+/// What an input method shows in the middle of a word. Nothing means it has
+/// taken the word back.
+fn compose(view: &Entity<PieceWindow>, text: &str, cx: &mut VisualTestContext) {
+    let editor = view.read_with(cx, |v, _| v.editor().clone());
+    editor.update_in(cx, |e, window, cx| {
+        e.replace_and_mark_text_in_range(None, text, None, window, cx);
+    });
+}
+
+/// The word an input method ends with.
+fn commit(view: &Entity<PieceWindow>, text: &str, cx: &mut VisualTestContext) {
+    let editor = view.read_with(cx, |v, _| v.editor().clone());
+    editor.update_in(cx, |e, window, cx| {
+        e.replace_text_in_range(None, text, window, cx);
+    });
+}
+
+fn page(view: &Entity<PieceWindow>, cx: &mut VisualTestContext) -> String {
+    view.read_with(cx, |v, cx| v.editor().read(cx).text())
+}
+
+fn on_disk(path: &Path) -> String {
+    fs::read_to_string(path).unwrap()
+}
+
+/// Several commands in one go, before anything in the background moves on.
+fn at_once(cx: &mut VisualTestContext, actions: Vec<Box<dyn gpui::Action>>) {
+    cx.update(|window, cx| {
+        for action in actions {
+            window.dispatch_action(action, cx);
+        }
+    });
+}
+
+fn wait(cx: &mut VisualTestContext) {
+    cx.executor().advance_clock(Duration::from_millis(1100));
+    cx.run_until_parked();
+}
+
+fn may_close(view: &Entity<PieceWindow>, cx: &mut VisualTestContext) -> bool {
+    view.update_in(cx, |v, window, cx| v.save_now(window, cx))
+}
+
+#[gpui::test]
+fn saves_by_itself_after_the_last_key(cx: &mut TestAppContext) {
+    let (_folder, path) = piece("写作");
+    let (view, cx) = open(&path, cx);
+    write_at(&view, 0, "我", cx);
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "写作");
+    wait(cx);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "我写作");
+    write_at(&view, 0, "是", cx);
+    assert!(may_close(&view, cx), "closing saves what the timer hasn’t");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "是我写作");
+}
+
+#[gpui::test]
+fn another_apps_change_is_kept_and_so_is_the_page(cx: &mut TestAppContext) {
+    let (_folder, path) = piece("写作");
+    let (view, cx) = open(&path, cx);
+    fs::write(&path, "别处改的").unwrap();
+    write_at(&view, 0, "我", cx);
+    wait(cx);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "别处改的");
+    let text = view.read_with(cx, |v, cx| v.editor().read(cx).text());
+    assert_eq!(text, "我写作");
+    assert!(!may_close(&view, cx), "the writer has yet to choose");
+}
+
+#[gpui::test]
+fn a_new_piece_leaves_a_file_that_came_first_alone(cx: &mut TestAppContext) {
+    let folder = TempDir::new().unwrap();
+    let path = folder.path().join("新的.md");
+    let (view, cx) = open(&path, cx);
+    write_at(&view, 0, "我", cx);
+    fs::write(&path, "别处写的").unwrap();
+    wait(cx);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "别处写的");
+}
+
+#[gpui::test]
+fn what_is_not_text_is_left_alone(cx: &mut TestAppContext) {
+    let folder = TempDir::new().unwrap();
+    let path = folder.path().join("图.png");
+    fs::write(&path, [0x89, b'P', b'N', b'G', 0, 0xff]).unwrap();
+    let (view, cx) = open(&path, cx);
+    write_at(&view, 0, "我", cx);
+    wait(cx);
+    assert!(!may_close(&view, cx));
+    assert_eq!(fs::read(&path).unwrap(), [0x89, b'P', b'N', b'G', 0, 0xff]);
+}
+
+#[gpui::test]
+fn a_word_half_composed_is_not_saved(cx: &mut TestAppContext) {
+    let (_folder, path) = piece("你好");
+    let (view, cx) = open(&path, cx);
+    cx.dispatch_action(actions::SelectAll);
+    compose(&view, "ni", cx);
+    wait(cx);
+    assert_eq!(on_disk(&path), "你好");
+    compose(&view, "", cx);
+    wait(cx);
+    assert_eq!(page(&view, cx), "你好");
+    assert_eq!(on_disk(&path), "你好");
+    // What came before it is saved without it, and it when it is done.
+    write_at(&view, 0, "我说", cx);
+    compose(&view, "ni", cx);
+    wait(cx);
+    assert_eq!(on_disk(&path), "我说你好");
+    commit(&view, "您", cx);
+    wait(cx);
+    assert_eq!(on_disk(&path), "我说您你好");
+}
+
+#[gpui::test]
+fn steady_typing_is_saved_without_a_pause(cx: &mut TestAppContext) {
+    let (_folder, path) = piece("");
+    let (view, cx) = open(&path, cx);
+    let mut behind = 0;
+    for n in 1..=60 {
+        for part in ["x", "xi", "xie"] {
+            compose(&view, part, cx);
+            cx.executor().advance_clock(Duration::from_millis(160));
+            cx.run_until_parked();
+        }
+        commit(&view, "写", cx);
+        behind = behind.max(n - on_disk(&path).chars().count());
+    }
+    // Half a second each, and never more than about five seconds' worth.
+    assert!(behind <= 12, "{behind} characters were only on the page");
+}
+
+#[gpui::test]
+fn quitting_in_the_middle_of_a_word_keeps_what_it_would_replace(cx: &mut TestAppContext) {
+    let (_folder, path) = piece("原文");
+    quit_key(cx);
+    let (view, cx) = open(&path, cx);
+    write_at(&view, "原文".len(), "在此", cx);
+    cx.dispatch_action(actions::SelectAll);
+    compose(&view, "xin", cx);
+    cx.simulate_keystrokes("cmd-q");
+    assert_eq!(on_disk(&path), "原文在此");
+    // If the window stays open after all, the word goes on as if nothing
+    // had happened.
+    commit(&view, "新", cx);
+    wait(cx);
+    assert_eq!(on_disk(&path), "新");
+    cx.dispatch_action(actions::Undo);
+    assert_eq!(page(&view, cx), "原文在此");
+}
+
+#[gpui::test]
+fn a_disk_that_fails_is_tried_again_only_for_a_change(cx: &mut TestAppContext) {
+    let (folder, path) = piece("原文");
+    let (view, cx) = open(&path, cx);
+    allow(folder.path(), false);
+    write_at(&view, 0, "我", cx);
+    wait(cx);
+    allow(folder.path(), true);
+    for _ in 0..10 {
+        wait(cx);
+    }
+    assert_eq!(on_disk(&path), "原文", "nobody asked for another try");
+    write_at(&view, 0, "是", cx);
+    wait(cx);
+    assert_eq!(on_disk(&path), "是我原文");
+}
+
+#[gpui::test]
+fn an_undo_during_a_save_is_saved_too(cx: &mut TestAppContext) {
+    let (_folder, path) = piece("A");
+    let (view, cx) = open(&path, cx);
+    write_at(&view, 1, "B", cx);
+    at_once(cx, vec![Box::new(Save), Box::new(actions::Undo)]);
+    wait(cx);
+    assert_eq!(page(&view, cx), "A");
+    assert_eq!(on_disk(&path), "A");
+}
+
+/// The page is back to what Ovid last saved, but that is no longer what the
+/// file holds.
+#[gpui::test]
+fn a_page_undone_is_not_called_saved_if_the_file_is_not_the_same(cx: &mut TestAppContext) {
+    for elsewhere in [Some("别处的"), None] {
+        let (_folder, path) = piece("原文");
+        let (view, cx) = open(&path, cx);
+        write_at(&view, 0, "我", cx);
+        let editor = view.read_with(cx, |v, _| v.editor().clone());
+        editor.update_in(cx, |e, window, cx| {
+            e.replace_text_in_range(Some(0..1), "", window, cx);
+        });
+        assert_eq!(page(&view, cx), "原文");
+        match elsewhere {
+            Some(text) => fs::write(&path, text).unwrap(),
+            None => fs::remove_file(&path).unwrap(),
+        }
+        assert!(!may_close(&view, cx), "the file is {elsewhere:?}");
+    }
+}
+
+/// An input method may leave the word it shows as it is. The text is then the
+/// same as before, but only now is it text.
+#[gpui::test]
+fn a_word_accepted_during_a_save_is_saved_too(cx: &mut TestAppContext) {
+    let (_folder, path) = piece("原文");
+    let (view, cx) = open(&path, cx);
+    cx.dispatch_action(actions::SelectAll);
+    compose(&view, "新文", cx);
+    at_once(cx, vec![Box::new(Save)]);
+    view.read_with(cx, |v, _| v.editor().clone())
+        .update_in(cx, |e, window, cx| e.unmark_text(window, cx));
+    cx.run_until_parked();
+    assert!(may_close(&view, cx));
+    assert_eq!(on_disk(&path), "新文");
+}
+
+/// The older copy is still on its way then.
+#[gpui::test]
+fn closing_during_a_save_leaves_the_newest_text(cx: &mut TestAppContext) {
+    let (_folder, path) = piece("A");
+    let (view, cx) = open(&path, cx);
+    write_at(&view, 1, "B", cx);
+    at_once(cx, vec![Box::new(Save), Box::new(actions::Undo)]);
+    assert!(may_close(&view, cx));
+    cx.run_until_parked();
+    assert_eq!(on_disk(&path), "A");
+}
+
+#[gpui::test]
+fn an_empty_page_given_a_place_is_a_file_at_once(cx: &mut TestAppContext) {
+    let folder = TempDir::new().unwrap();
+    let path = folder.path().join("空.md");
+    let (view, cx) = open_window(None, cx);
+    cx.dispatch_action(Save);
+    choose(&path, cx);
+    cx.run_until_parked();
+    assert_eq!(on_disk(&path), "");
+    fs::write(&path, "别处写的").unwrap();
+    write_at(&view, 0, "我", cx);
+    wait(cx);
+    assert_eq!(on_disk(&path), "别处写的");
+}
+
+#[gpui::test]
+fn what_is_pasted_can_be_opened_again(cx: &mut TestAppContext) {
+    let (_folder, path) = piece("");
+    let (view, cx) = open(&path, cx);
+    cx.write_to_clipboard(ClipboardItem::new_string("一\0二\u{1b}\t三\r\n四".into()));
+    cx.dispatch_action(actions::Paste);
+    assert!(may_close(&view, cx));
+    assert_eq!(on_disk(&path), "一二\t三\n四");
+}
+
+/// Press one of the buttons at the foot of the page.
+fn press(button: &'static str, cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    let at = cx
+        .debug_bounds(button)
+        .unwrap_or_else(|| panic!("no button {button}"));
+    cx.simulate_click(at.center(), Default::default());
+    cx.run_until_parked();
+}
+
+/// Answer the panel that asks for a place.
+fn choose(path: &Path, cx: &mut VisualTestContext) {
+    let path = path.to_owned();
+    cx.simulate_new_path_selection(move |_| Some(path));
+}
+
+/// Whether anything can be written in `folder`.
+fn allow(folder: &Path, writing: bool) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mode = if writing { 0o755 } else { 0o555 };
+    fs::set_permissions(folder, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// An answer that can't be given is no way out.
+#[gpui::test]
+fn every_answer_is_in_reach_in_the_narrowest_window(cx: &mut TestAppContext) {
+    let name = "一个很长很长的名字，长到一行里怎么也放不下，还要再长一些.md";
+    for (there, buttons) in [
+        (Some("原文"), ["keep_mine", "use_other"]),
+        (Some(""), ["write_again", "elsewhere"]),
+        (None, ["replace", "elsewhere"]),
+    ] {
+        let folder = TempDir::new().unwrap();
+        let path = folder.path().join(name);
+        if there.is_some() {
+            fs::write(&path, "原文").unwrap();
+        }
+        let (view, cx) = open(&path, cx);
+        cx.simulate_resize(gpui::size(gpui::px(420.), gpui::px(320.)));
+        write_at(&view, 0, "我", cx);
+        match there {
+            Some("") => fs::remove_file(&path).unwrap(),
+            _ => fs::write(&path, "别处写的").unwrap(),
+        }
+        wait(cx);
+        for button in buttons {
+            let at = cx.debug_bounds(button).unwrap();
+            assert!(at.right() <= gpui::px(420.), "{button} is at {at:?}");
+            assert!(at.bottom() <= gpui::px(320.), "{button} is at {at:?}");
+        }
+    }
+}
+
+#[gpui::test]
+fn only_what_the_writer_was_asked_about_is_replaced(cx: &mut TestAppContext) {
+    let (_folder, path) = piece("原文");
+    let (view, cx) = open(&path, cx);
+    write_at(&view, 0, "我", cx);
+    fs::write(&path, "别处一").unwrap();
+    wait(cx);
+    fs::write(&path, "别处二").unwrap();
+    press("keep_mine", cx);
+    assert_eq!(
+        on_disk(&path),
+        "别处二",
+        "the writer was asked about 别处一"
+    );
+    // It asks again, about this one.
+    press("keep_mine", cx);
+    assert_eq!(on_disk(&path), "我原文");
+    assert!(may_close(&view, cx));
+}
+
+#[gpui::test]
+fn a_file_made_while_a_place_is_chosen_is_kept(cx: &mut TestAppContext) {
+    let folder = TempDir::new().unwrap();
+    let path = folder.path().join("新的.md");
+    let (view, cx) = open_window(None, cx);
+    write_at(&view, 0, "我", cx);
+    cx.dispatch_action(Save);
+    choose(&path, cx);
+    // Before Ovid hears of the answer.
+    fs::write(&path, "别处写的").unwrap();
+    cx.run_until_parked();
+    assert_eq!(on_disk(&path), "别处写的");
+    assert!(!may_close(&view, cx));
+    // Now the writer knows of it.
+    press("replace", cx);
+    assert_eq!(on_disk(&path), "我");
+    assert!(may_close(&view, cx));
+}
+
+/// A word that was never accepted isn't text, whatever the other version is.
+#[gpui::test]
+fn taking_the_other_version_leaves_an_unfinished_word_out(cx: &mut TestAppContext) {
+    for other in [b"\xe5\x88\xab".as_slice(), b"\xff\xfe"] {
+        let (_folder, path) = piece("原文");
+        let (view, cx) = open(&path, cx);
+        write_at(&view, 0, "我", cx);
+        fs::write(&path, other).unwrap();
+        wait(cx);
+        cx.dispatch_action(actions::SelectAll);
+        compose(&view, "xie", cx);
+        press("use_other", cx);
+        if other == b"\xff\xfe" {
+            // It can't be taken, so the page is as it was, word and all.
+            assert_eq!(page(&view, cx), "xie");
+            compose(&view, "", cx);
+        } else {
+            assert_eq!(page(&view, cx), "别");
+            cx.dispatch_action(actions::Undo);
+        }
+        assert_eq!(page(&view, cx), "我原文");
+    }
+}
+
+#[gpui::test]
+fn only_one_place_is_asked_for_at_a_time(cx: &mut TestAppContext) {
+    let folder = TempDir::new().unwrap();
+    let path = folder.path().join("一篇.md");
+    let (view, cx) = open_window(None, cx);
+    write_at(&view, 0, "我", cx);
+    at_once(cx, vec![Box::new(Save), Box::new(Save)]);
+    choose(&path, cx);
+    assert!(!cx.did_prompt_for_new_path());
+    cx.run_until_parked();
+    assert_eq!(on_disk(&path), "我");
+}
+
+/// The end of a save to the old place says nothing about the new one.
+#[gpui::test]
+fn a_place_chosen_during_a_save_is_used(cx: &mut TestAppContext) {
+    let (folder, path) = piece("原文");
+    let new = folder.path().join("新的.md");
+    let (view, cx) = open(&path, cx);
+    write_at(&view, 0, "我", cx);
+    allow(folder.path(), false);
+    wait(cx);
+    press("elsewhere", cx);
+    allow(folder.path(), true);
+    at_once(cx, vec![Box::new(Save)]);
+    choose(&new, cx);
+    cx.run_until_parked();
+    assert_eq!(on_disk(&new), "我原文");
+    assert!(view.read_with(cx, |v, _| v.path() == Some(&new)));
+    assert!(may_close(&view, cx));
+}
+
+#[gpui::test]
+fn a_place_that_does_not_work_can_be_changed(cx: &mut TestAppContext) {
+    let folder = TempDir::new().unwrap();
+    let path = folder.path().join("一篇.md");
+    let (view, cx) = open_window(None, cx);
+    write_at(&view, 0, "我", cx);
+    cx.dispatch_action(Save);
+    choose(&folder.path().join("gone/一篇.md"), cx);
+    press("elsewhere", cx);
+    choose(&path, cx);
+    cx.run_until_parked();
+    assert_eq!(on_disk(&path), "我");
+    assert!(may_close(&view, cx));
+}
+
+fn quit_key(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.bind_keys([KeyBinding::new("cmd-q", ovid_app::Quit, None)]);
+        ovid_app::handle_quitting(cx);
+    });
+}
+
+#[gpui::test]
+fn quitting_saves_first(cx: &mut TestAppContext) {
+    let (_folder, path) = piece("写作");
+    quit_key(cx);
+    let (view, cx) = open(&path, cx);
+    write_at(&view, 0, "我", cx);
+    cx.simulate_keystrokes("cmd-q");
+    assert_eq!(on_disk(&path), "我写作");
+}
+
+#[gpui::test]
+fn the_dock_and_a_logout_save_first(cx: &mut TestAppContext) {
+    let (_folder, path) = piece("写作");
+    quit_key(cx);
+    let (view, cx) = open(&path, cx);
+    write_at(&view, 0, "我", cx);
+    cx.update(|_, cx| cx.defer(|cx| cx.shutdown()));
+    assert_eq!(on_disk(&path), "我写作");
+}
+
+/// Opens every file of a copy of `OVID_CORPUS`, writes a character in it,
+/// saves, takes it back, saves again, and compares every byte.
+#[gpui::test]
+#[ignore = "needs OVID_CORPUS, a folder of real writing"]
+fn real_writing_comes_back_byte_for_byte(cx: &mut TestAppContext) {
+    let corpus = PathBuf::from(std::env::var_os("OVID_CORPUS").expect("OVID_CORPUS"));
+    let copy = TempDir::new().unwrap();
+    let (mut texts, mut others) = (0, 0);
+    let mut folders = vec![corpus.clone()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).unwrap() {
+            let entry = entry.unwrap();
+            let kind = entry.file_type().unwrap();
+            if kind.is_dir() {
+                folders.push(entry.path());
+            }
+            if !kind.is_file() {
+                continue;
+            }
+            let name = entry.path().strip_prefix(&corpus).unwrap().to_owned();
+            let path = copy.path().join(&name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let before = fs::read(entry.path()).unwrap();
+            fs::write(&path, &before).unwrap();
+
+            let (view, cx) = open(&path, cx);
+            let text = view.read_with(cx, |v, cx| v.editor().read(cx).text());
+            if text.is_empty() {
+                others += 1;
+            } else {
+                texts += 1;
+                let mut middle = text.len() / 2;
+                while !text.is_char_boundary(middle) {
+                    middle -= 1;
+                }
+                write_at(&view, middle, "字", cx);
+                assert!(may_close(&view, cx), "{name:?}");
+                assert_ne!(fs::read(&path).unwrap(), before, "{name:?} was not written");
+                cx.dispatch_action(actions::Undo);
+                assert!(may_close(&view, cx), "{name:?}");
+            }
+            assert!(
+                fs::read(&path).unwrap() == before,
+                "{name:?} is not what it was"
+            );
+            cx.update(|window, _| window.remove_window());
+            cx.run_until_parked();
+        }
+    }
+    println!("{texts} texts and {others} other files are as they were");
+    assert!(texts > 0);
+}
+
+#[gpui::test]
+fn the_window_is_named_after_its_file(cx: &mut TestAppContext) {
+    let folder = TempDir::new().unwrap();
+    let (view, cx) = open_window(None, cx);
+    write_at(&view, 0, "写", cx);
+    cx.dispatch_action(Save);
+    let place = folder.path().join("一篇.md");
+    cx.simulate_new_path_selection(|_| Some(place));
+    cx.run_until_parked();
+    assert_eq!(cx.window_title().as_deref(), Some("一篇"));
+}

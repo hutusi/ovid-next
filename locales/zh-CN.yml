@@ -1,0 +1,36 @@
+menu:
+  file: 文件
+  open: 打开…
+  save: 保存
+  edit: 编辑
+  undo: 撤销
+  redo: 重做
+  cut: 剪切
+  copy: 拷贝
+  paste: 粘贴
+  select_all: 全选
+  view: 显示
+  match_mac: 跟随系统
+  light: 浅色
+  dark: 深色
+  bigger: 放大文字
+  smaller: 缩小文字
+  quit: 退出 Ovid
+page:
+  empty: 从这里写起
+  untitled: 未命名
+  words: "%{n} 词"
+  characters: "%{n} 字"
+save:
+  changed: 这篇文章在别的应用里改过。
+  taken: "那里已经有一个叫“%{name}”的文件。"
+  missing: 这篇文章已经不在原来的位置。
+  failed: "没能保存：%{why}"
+  keep_mine: 保留我的
+  replace: 替换它
+  elsewhere: 存到别处…
+  use_other: 用另一份
+  write_again: 重新保存
+open:
+  not_text: "“%{name}”不是 Ovid 能读的文本。"
+  failed: "没能打开“%{name}”：%{why}"
