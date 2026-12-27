@@ -1,0 +1,21 @@
+[package]
+name = "ovid-editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gpui.workspace = true
+ovid-markdown.workspace = true
+ovid-text.workspace = true
+icu_segmenter.workspace = true
+unicode-segmentation.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+gpui_platform = { workspace = true, features = ["test-support", "runtime_shaders"] }
+proptest.workspace = true
+
+[lints]
+workspace = true
