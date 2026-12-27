@@ -1,0 +1,5 @@
+/target
+/dist
+.DS_Store
+# Only for choosing the Chinese font; too large to keep before it is chosen.
+/assets/fonts/trial
