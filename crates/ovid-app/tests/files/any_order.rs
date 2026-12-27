@@ -172,10 +172,11 @@ impl Model {
         let mut app = self.cx.cx.clone();
         let left = open_left(&self.journals, &mut app);
         let came_back = left.is_some();
-        let (view, cx) = left.unwrap_or_else(|| {
+        let (view, cx, knew) = left.unwrap_or_else(|| {
             let journal = Journal::new(&self.journals);
             // Not `app`, which is still lent to what might have been left.
-            open_with(path.as_deref(), journal, &mut self.cx.cx)
+            let (view, cx) = open_with(path.as_deref(), journal, &mut self.cx.cx);
+            (view, cx, None)
         });
         prop_assert!(!(saved && came_back), "{text:?} was saved, and came back");
         let place = view.read_with(cx, |v, _| v.path().map(Path::to_owned));
@@ -190,9 +191,9 @@ impl Model {
         if let Some(n) = self.paths.iter().position(|p| Some(p) == path.as_ref()) {
             if !came_back {
                 self.known[n] = self.now[n].clone();
-            } else if self.now[n].is_none() {
+            } else if knew.is_none() {
                 // Ovid may have ended before it knew that it had made the file.
-                self.agreed.push(Expected::Nothing);
+                self.known[n] = None;
             }
         }
         Ok(Self { view, cx, ..self })

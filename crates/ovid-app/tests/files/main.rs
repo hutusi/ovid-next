@@ -54,18 +54,19 @@ fn open_with<'a>(
     (view, cx)
 }
 
-/// Open the piece that was left behind in `journals`, as the next start does.
+/// Open the piece that was left behind in `journals`, as the next start does,
+/// and say which version of its file Ovid knew.
 fn open_left<'a>(
     journals: &Path,
     cx: &'a mut TestAppContext,
-) -> Option<(Entity<PieceWindow>, &'a mut VisualTestContext)> {
+) -> Option<(Entity<PieceWindow>, &'a mut VisualTestContext, Option<u64>)> {
     let (hold, mut left) = journal::take(journals).unwrap();
     hold.opened();
     assert!(left.len() < 2);
     let (journal, unsaved) = left.pop()?;
     let (view, cx) = open_with(unsaved.file.as_deref(), journal, cx);
     view.update(cx, |v, cx| v.bring_back(&unsaved, cx));
-    Some((view, cx))
+    Some((view, cx, unsaved.version))
 }
 
 fn write_at(view: &Entity<PieceWindow>, at: usize, text: &str, cx: &mut VisualTestContext) {
@@ -531,7 +532,7 @@ fn what_no_file_has_comes_back_after_the_dock_quits(cx: &mut TestAppContext) {
     drop(view);
 
     let mut next = TestAppContext::single();
-    let (view, app) = open_left(journals.path(), &mut next).unwrap();
+    let (view, app, _) = open_left(journals.path(), &mut next).unwrap();
     assert_eq!(page(&view, app), "没有文件", "without the unfinished word");
     assert!(!may_close(&view, app), "it still has no file");
     app.dispatch_action(actions::Undo);
@@ -564,7 +565,7 @@ fn what_comes_back_replaces_nobody_elses_words(cx: &mut TestAppContext) {
     drop(view);
     fs::write(&path, "别处改的").unwrap();
 
-    let (view, app) = open_left(journals.path(), cx).unwrap();
+    let (view, app, _) = open_left(journals.path(), cx).unwrap();
     assert_eq!(page(&view, app), "我的原文");
     wait(app);
     assert_eq!(on_disk(&path), "别处改的");
