@@ -191,6 +191,11 @@ fn left_in(folder: &Path) -> io::Result<Vec<(Journal, Unsaved)>> {
     let mut left = vec![];
     for entry in fs::read_dir(folder)?.flatten() {
         let path = entry.path();
+        if path.extension().is_some_and(|e| e == "tmp") {
+            // Ovid ended while it wrote this one.
+            let _ = fs::remove_file(path);
+            continue;
+        }
         if path.extension().is_none_or(|e| e != EXTENSION) {
             continue;
         }
@@ -317,6 +322,7 @@ mod tests {
         assert_eq!(left(&folder), want);
         assert_eq!(left(&folder), want, "until it is saved");
         assert_eq!(texts(&folder).len(), 4, "the needless ones are gone");
+        assert!(!folder.join("half.tmp").exists(), "nor is half of one kept");
     }
 
     #[test]
