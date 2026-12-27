@@ -539,6 +539,19 @@ fn what_no_file_has_comes_back_after_the_dock_quits(cx: &mut TestAppContext) {
     next.quit();
 }
 
+#[gpui::test]
+fn what_was_undone_before_closing_stays_undone(cx: &mut TestAppContext) {
+    let journals = TempDir::new().unwrap();
+    let (_folder, path) = piece("原文");
+    let (view, cx) = open_with(Some(&path), Journal::new(journals.path()), cx);
+    write_at(&view, 0, "不要的", cx);
+    view.read_with(cx, |v, _| v.journal().finish());
+    cx.dispatch_action(actions::Undo);
+    assert!(may_close(&view, cx));
+    // The last window may take the whole app with it at once.
+    assert!(journal::take(journals.path()).unwrap().1.is_empty());
+}
+
 /// Another app may have changed the file since, before or after Ovid ended.
 #[gpui::test]
 fn what_comes_back_replaces_nobody_elses_words(cx: &mut TestAppContext) {

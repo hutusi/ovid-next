@@ -296,7 +296,10 @@ impl PieceWindow {
     /// when words would be lost: the window is then not to close.
     pub fn save_now(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let saved = self.write_now(cx);
-        if !saved && self.place.is_none() {
+        if saved {
+            // The window closes now, and the app may end with it.
+            self.journal.finish();
+        } else if self.place.is_none() {
             self.ask_where(window, cx);
         }
         saved
