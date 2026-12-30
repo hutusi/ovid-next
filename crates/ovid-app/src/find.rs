@@ -5,7 +5,7 @@ use crate::library::day;
 use crate::settings::{Bigger, Dark, FoldersAndTags, Light, Smaller};
 use crate::shelves;
 use crate::theme::Theme;
-use crate::{MoveToFolder, MoveToTrash, New, Open, Rename};
+use crate::{MoveToFolder, New, Open, Rename};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AppContext as _, BoxShadow, Context, Div, Entity, EventEmitter, FontWeight,
@@ -268,14 +268,14 @@ fn add(rows: &mut Vec<Row>, heading: &str, more: impl Iterator<Item = Row>) {
     }
 }
 
-/// What Ovid can do for a writer who has forgotten where that is.
+/// What Ovid can do for a writer who has forgotten where that is. Nothing that
+/// takes a piece away: Return does the first of these when nothing else is found.
 fn commands() -> Vec<(String, Rc<dyn Action>)> {
     vec![
         (t!("menu.new").into(), Rc::new(New)),
         (t!("menu.open").into(), Rc::new(Open)),
         (t!("menu.rename").into(), Rc::new(Rename)),
         (t!("menu.move").into(), Rc::new(MoveToFolder)),
-        (t!("menu.trash").into(), Rc::new(MoveToTrash)),
         (t!("menu.shelves").into(), Rc::new(FoldersAndTags)),
         (t!("find.light").into(), Rc::new(Light)),
         (t!("find.dark").into(), Rc::new(Dark)),
