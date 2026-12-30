@@ -198,6 +198,11 @@ impl PieceView {
         self.place.is_none() && editor.snapshot().text().trim().is_empty()
     }
 
+    /// Whether it was begun on this page, and Ovid has made its file.
+    pub fn is_new(&self) -> bool {
+        self.follows
+    }
+
     pub fn title(&self) -> SharedString {
         match self.path().and_then(Path::file_stem) {
             Some(name) => name.to_string_lossy().into_owned().into(),

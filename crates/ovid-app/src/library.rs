@@ -224,7 +224,8 @@ impl LibraryView {
     }
 
     /// Work out the rows again. A piece that isn't in the folder, or not yet, is
-    /// on every shelf, so that it can't be overlooked.
+    /// on every shelf, so that it can't be overlooked. So is a new one for as long
+    /// as it is on the page.
     fn set_rows(&mut self, cx: &mut Context<Self>) {
         let listed: HashSet<_> = self.entries.iter().map(|e| e.path.as_path()).collect();
         let is_extra = |view: &&Entity<PieceView>| {
@@ -233,8 +234,12 @@ impl LibraryView {
             matters && piece.path().is_none_or(|path| !listed.contains(path))
         };
         let extra = self.open.iter().filter(is_extra).cloned().map(Row::Open);
+        let shown = self.shown.read(cx);
+        let new = shown.path().filter(|_| shown.is_new());
         let shelf = self.shelves.chosen();
-        let files = self.entries.iter().filter(|e| shelf.holds(e, &self.folder));
+        let is_here =
+            |e: &&Arc<Entry>| shelf.holds(e, &self.folder) || new == Some(e.path.as_path());
+        let files = self.entries.iter().filter(is_here);
         let rows = extra.chain(files.cloned().map(Row::File)).collect();
         change_rows(&self.list, &mut self.rows, rows);
         cx.notify();

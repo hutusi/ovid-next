@@ -226,6 +226,19 @@ fn an_empty_page_is_used_where_the_writer_is(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_new_piece_stays_in_the_list_while_it_is_shown(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲\n\n#写作")]);
+    let (_view, cx) = with_shelves(&folder, cx);
+    press("tag 写作", cx);
+    cx.simulate_input("一");
+    wait(cx);
+    assert!(is_listed("一", cx) && is_listed("甲", cx));
+    // It never got the tag.
+    press("甲", cx);
+    assert!(!is_listed("一", cx));
+}
+
+#[gpui::test]
 fn everything_is_shown_when_a_shelf_is_gone(cx: &mut TestAppContext) {
     let folder = folder_with(&[("a.md", "甲"), ("文章/b.md", "乙")]);
     let (view, cx) = with_shelves(&folder, cx);
