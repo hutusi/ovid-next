@@ -211,6 +211,20 @@ fn a_new_piece_goes_where_the_writer_is(cx: &mut TestAppContext) {
     assert_eq!(files(&folder), ["a.md", "三.md", "文章"]);
 }
 
+/// An empty page goes along, also one that is empty again.
+#[gpui::test]
+fn an_empty_page_is_used_where_the_writer_is(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲"), ("文章/b.md", "乙")]);
+    let (_view, cx) = with_shelves(&folder, cx);
+    cx.simulate_input("一");
+    press("folder 文章", cx);
+    cx.dispatch_action(actions::Undo);
+    press("new_piece", cx);
+    cx.simulate_input("二");
+    wait(cx);
+    assert!(folder.path().join("文章/二.md").is_file());
+}
+
 #[gpui::test]
 fn everything_is_shown_when_a_shelf_is_gone(cx: &mut TestAppContext) {
     let folder = folder_with(&[("a.md", "甲"), ("文章/b.md", "乙")]);

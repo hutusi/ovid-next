@@ -256,10 +256,13 @@ impl LibraryView {
 
     /// Show an empty page, unless there is one already.
     pub fn show_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Shelf::Tag(_) = self.shelves.chosen() {
+        let shelf = match self.shelves.chosen() {
             // It has no tag yet, and would be out of sight.
-            self.choose(Shelf::Everything, cx);
-        }
+            Shelf::Tag(_) => Shelf::Everything,
+            shelf => shelf.clone(),
+        };
+        // An empty page may have been somewhere else.
+        self.choose(shelf, cx);
         let piece = match self.shown.read(cx).is_blank(cx) {
             true => self.shown.clone(),
             false => {
