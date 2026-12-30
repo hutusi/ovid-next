@@ -10,6 +10,8 @@ license.workspace = true
 # The same as GPUI Kit has, so it isn't built twice.
 notify = "9"
 ovid-markdown.workspace = true
+# For words in capital or small letters.
+regex = "1"
 tempfile.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

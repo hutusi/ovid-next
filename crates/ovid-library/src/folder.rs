@@ -4,6 +4,7 @@ use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher as _};
 use ovid_markdown::gist::{Gist, gist};
 use ovid_markdown::tags;
 use std::collections::{BTreeSet, HashMap};
+use std::ffi::OsStr;
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,10 +14,23 @@ use std::time::SystemTime;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub path: PathBuf,
+    /// Without its byte order mark, and with a sign for what isn't text.
+    pub text: String,
     pub gist: Gist,
     pub tags: BTreeSet<String>,
     pub modified: SystemTime,
     size: u64,
+}
+
+impl Entry {
+    /// Its title, or else the name of its file.
+    pub fn name(&self) -> &str {
+        let file = self.path.file_stem().and_then(OsStr::to_str);
+        match self.gist.title.as_str() {
+            "" => file.unwrap_or_default(),
+            title => title,
+        }
+    }
 }
 
 /// What is in the writer's folder.
@@ -89,10 +103,11 @@ fn entry(path: PathBuf, metadata: &Metadata, known: Option<&Arc<Entry>>) -> Opti
     let bytes = fs::read(&path).ok()?;
     // Some apps on Windows put this mark first. It isn't text.
     let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
-    let text = String::from_utf8_lossy(text);
+    let text = String::from_utf8_lossy(text).into_owned();
     Some(Arc::new(Entry {
         gist: gist(&text),
         tags: tags::of(&text),
+        text,
         path,
         modified,
         size,

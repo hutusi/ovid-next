@@ -1,0 +1,200 @@
+//! Finding pieces by the words in them.
+
+use crate::folder::Entry;
+use ovid_markdown::front_matter::front_matter;
+use ovid_markdown::gist::plain;
+use regex::{Error, Regex, RegexBuilder};
+use std::ops::Range;
+use std::sync::Arc;
+
+/// How many lines of one piece are shown, so that the others have room.
+const IN_ONE: usize = 3;
+/// How much of a line is shown before the words, and in all, in characters.
+const BEFORE: usize = 16;
+const SHOWN: usize = 160;
+
+/// The words to find, which can be in any order. Capital letters are the same as
+/// small ones.
+pub struct Query {
+    words: Vec<Regex>,
+    any: Regex,
+}
+
+/// A line with the words in it.
+#[derive(Debug, Clone)]
+pub struct Line {
+    pub entry: Arc<Entry>,
+    /// Where the first of them is in the text of the piece.
+    pub at: Range<usize>,
+    /// What to show: the part with the words, without Markdown's marks.
+    pub text: String,
+}
+
+impl Query {
+    /// The words in `text`. It fails only if they are far too long.
+    pub fn new(text: &str) -> Result<Self, Error> {
+        let mut words: Vec<_> = text.split_whitespace().map(regex::escape).collect();
+        // Of two that begin the same, the longer one is marked.
+        words.sort_by_key(|word| std::cmp::Reverse(word.len()));
+        let regex = |word: &str| RegexBuilder::new(word).case_insensitive(true).build();
+        Ok(Self {
+            any: regex(&words.join("|"))?,
+            words: words.iter().map(|w| regex(w)).collect::<Result<_, _>>()?,
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.words.is_empty()
+    }
+
+    /// Whether `text` has all the words.
+    pub fn is_in(&self, text: &str) -> bool {
+        self.words.iter().all(|word| word.is_match(text))
+    }
+
+    /// Where any of the words are in `text`.
+    pub fn marks(&self, text: &str) -> Vec<Range<usize>> {
+        let marks = self.any.find_iter(text).map(|found| found.range());
+        marks.filter(|mark| !mark.is_empty()).collect()
+    }
+
+    /// The first `most` pieces with the words in their name. Those that begin
+    /// with one come first.
+    pub fn pieces(&self, entries: &[Arc<Entry>], most: usize) -> Vec<Arc<Entry>> {
+        let mut found: Vec<_> = entries.iter().filter(|e| self.is_in(e.name())).collect();
+        found.sort_by_key(|e| self.any.find(e.name()).is_none_or(|word| word.start() > 0));
+        found.into_iter().take(most).cloned().collect()
+    }
+
+    /// The first `most` lines with the words in them. Names and front matter are
+    /// left out, and so is what isn't there to be read, such as tags.
+    pub fn lines(&self, entries: &[Arc<Entry>], most: usize) -> Vec<Line> {
+        let entries = entries.iter().filter(|entry| self.is_in(&entry.text));
+        let lines = entries.flat_map(|entry| self.lines_of(entry).take(IN_ONE));
+        lines.take(most).collect()
+    }
+
+    fn lines_of(&self, entry: &Arc<Entry>) -> impl Iterator<Item = Line> {
+        let front = front_matter(&entry.text).map_or(0, |front| front.range.end);
+        let mut end = 0;
+        entry.text.split_inclusive('\n').filter_map(move |line| {
+            let start = end;
+            end += line.len();
+            if start < front || !self.is_in(line) {
+                return None;
+            }
+            let read = plain(line);
+            if read == entry.gist.title || !self.is_in(&read) {
+                return None;
+            }
+            let first = self.any.find(line)?.range();
+            Some(Line {
+                entry: entry.clone(),
+                at: start + first.start..start + first.end,
+                text: self.part_of(&read),
+            })
+        })
+    }
+
+    /// As much of `line` as there is room for, from just before the first word.
+    fn part_of(&self, line: &str) -> String {
+        let first = self.any.find(line).map_or(0, |word| word.start());
+        let before = line.char_indices().take_while(|(at, _)| *at < first);
+        let skipped = before.count().saturating_sub(BEFORE);
+        let shown = line.chars().skip(skipped).take(SHOWN);
+        let dots = if skipped > 0 { "…" } else { "" };
+        dots.chars().chain(shown).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::folder::look;
+    use std::fs;
+    use std::time::{Duration, SystemTime};
+    use tempfile::TempDir;
+
+    /// Pieces with these texts, the latest first.
+    fn pieces(texts: &[&str]) -> Vec<Arc<Entry>> {
+        let folder = TempDir::new().unwrap();
+        for (n, text) in texts.iter().enumerate() {
+            let path = folder.path().join(format!("piece {n}.md"));
+            fs::write(&path, text).unwrap();
+            let file = fs::File::options().write(true).open(&path).unwrap();
+            let ago = Duration::from_secs(60 * n as u64);
+            file.set_modified(SystemTime::now() - ago).unwrap();
+        }
+        look(folder.path(), &[]).entries
+    }
+
+    fn names(words: &str, entries: &[Arc<Entry>]) -> Vec<String> {
+        let found = Query::new(words).unwrap().pieces(entries, 9);
+        found.iter().map(|e| e.name().to_owned()).collect()
+    }
+
+    fn lines(words: &str, entries: &[Arc<Entry>]) -> Vec<String> {
+        let found = Query::new(words).unwrap().lines(entries, 9);
+        found.into_iter().map(|line| line.text).collect()
+    }
+
+    #[test]
+    fn a_piece_is_found_by_its_name() {
+        let entries = pieces(&["# 写给自己看", "Using Claude Code", "", "Code, in Rust"]);
+        assert_eq!(names("自己", &entries), ["写给自己看"]);
+        assert_eq!(names("CODE claude", &entries), ["Using Claude Code"]);
+        // One that begins with it comes first.
+        assert_eq!(
+            names("code", &entries),
+            ["Code, in Rust", "Using Claude Code"]
+        );
+        // This one has only a file name.
+        assert_eq!(names("piece", &entries), ["piece 2"]);
+        assert_eq!(names(" ", &entries).len(), 4);
+        assert!(names("a.c", &entries).is_empty());
+    }
+
+    #[test]
+    fn a_line_is_found_by_its_words() {
+        let text = "---\ntitle: 甲\nnote: 写作\n---\n# 甲\n\n**写作**最难。\n\n#写作\n\n\
+                    ![写作](a.png)\n\n再说[写作](http://a.b)。\n";
+        let entries = pieces(&[text, "# 写作\n\nI Write, and write."]);
+        assert_eq!(lines("写作", &entries), ["写作最难。", "再说写作。"]);
+        assert_eq!(lines("难 写作", &entries), ["写作最难。"]);
+        assert_eq!(lines("write", &entries), ["I Write, and write."]);
+        let found = Query::new("写作").unwrap().lines(&entries, 9);
+        let at = |n: usize| entries[0].text.get(found[n].at.clone());
+        assert_eq!((at(0), at(1)), (Some("写作"), Some("写作")));
+        assert_eq!(found[0].at.start, text.find("写作**").unwrap());
+    }
+
+    #[test]
+    fn a_long_line_is_shown_from_before_the_words() {
+        let entries = pieces(&[&format!(
+            "一\n\n{}写作{}",
+            "前".repeat(500),
+            "后".repeat(500)
+        )]);
+        let [line] = &lines("写作", &entries)[..] else {
+            panic!("one line has it");
+        };
+        assert!(line.starts_with(&format!("…{}写作后", "前".repeat(BEFORE))));
+        assert_eq!(line.chars().count(), SHOWN + 1);
+    }
+
+    #[test]
+    fn one_piece_does_not_take_all_the_room() {
+        let many = format!("一\n\n{}", "写作\n\n".repeat(20));
+        let entries = pieces(&[&many, "二\n\n也写作"]);
+        assert_eq!(lines("写作", &entries), ["写作", "写作", "写作", "也写作"]);
+        assert_eq!(Query::new("写作").unwrap().lines(&entries, 2).len(), 2);
+    }
+
+    #[test]
+    fn all_the_words_are_marked() {
+        let marks = |words: &str, text: &str| Query::new(words).unwrap().marks(text);
+        assert_eq!(marks("a b", "A cab"), [0..1, 3..4, 4..5]);
+        assert_eq!(marks("写 写作", "写作和写"), [0..6, 9..12]);
+        assert!(marks("", "写作").is_empty());
+    }
+}

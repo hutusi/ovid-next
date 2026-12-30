@@ -35,6 +35,13 @@ pub fn gist(text: &str) -> Gist {
     }
 }
 
+/// `line` as it is read, without Markdown's marks. Empty if it isn't there to be
+/// read.
+pub fn plain(line: &str) -> String {
+    // Indented this far, it would be code.
+    lines(line.trim()).join(" ")
+}
+
 /// The lines of `markdown` as they are read, without empty ones.
 fn lines(markdown: &str) -> Vec<String> {
     let mut lines = vec![String::new()];
