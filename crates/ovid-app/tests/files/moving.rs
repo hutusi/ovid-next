@@ -301,6 +301,24 @@ fn a_link_moves_without_its_file(cx: &mut TestAppContext) {
     assert_eq!(on_disk(&folder.path().join("a.md")), "我甲");
 }
 
+/// From there it would lead to the other draft, which would then be on the page,
+/// and undo would write one over the other.
+#[gpui::test]
+fn a_link_that_needs_its_folder_stays_there(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("draft.md", "甲"), ("文章/draft.md", "乙")]);
+    let link = folder.path().join("link.md");
+    std::os::unix::fs::symlink("draft.md", &link).unwrap();
+    let (view, cx) = start(&folder, cx);
+    view.update_in(cx, |v, window, cx| v.show_file(&link, window, cx));
+    cx.dispatch_action(MoveToFolder);
+    assert!(is_there("notice", cx) && !is_there("ask", cx));
+    // Another name does no harm.
+    cx.simulate_keystrokes("f2");
+    answer("c", cx);
+    assert!(folder.path().join("c.md").is_symlink());
+    assert_eq!(page_and_name(&view, cx), ("甲".into(), "c".into()));
+}
+
 /// The panel and an input method both use Return and Escape.
 #[gpui::test]
 fn the_panel_waits_for_the_end_of_a_word(cx: &mut TestAppContext) {

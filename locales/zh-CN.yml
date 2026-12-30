@@ -43,6 +43,7 @@ pieces:
   renamed: "文件现在叫“%{name}”"
   moved: "“%{name}”已移到 %{folder}"
   trashed: "“%{name}”已移到废纸篓"
+  link: "“%{name}”是链接，离开所在的文件夹就会失效"
   failed: "没能移动“%{name}”：%{why}"
   undo: 撤销
 ask:

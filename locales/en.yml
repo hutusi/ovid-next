@@ -43,6 +43,7 @@ pieces:
   renamed: "The file is now called “%{name}”"
   moved: "“%{name}” is now in %{folder}"
   trashed: "“%{name}” is in the Trash"
+  link: "“%{name}” is a link that only works in its own folder"
   failed: "Couldn’t move “%{name}”: %{why}"
   undo: Undo
 ask:

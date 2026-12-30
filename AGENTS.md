@@ -128,9 +128,9 @@ than it is worth. Don't add any without a case from real use; a comment will do.
 - Undo moves what is at the path then, without asking whether it is the same file.
   Most apps save by putting a new file in place of the old one, so it is still the
   piece. If a question has to be answered first, that Undo is used up.
-- A link is moved as it is, as in Finder. One that says where its file is from its
-  own folder leads nowhere from another, or to a file of that name there. Typing
-  the name of a linked folder moves a piece there, out of the library.
+- If another app has made a folder with the very name of a piece, `.md` included,
+  that is what the Trash gets, with all that is in it. Undo brings it back whole.
+- Typing the name of a linked folder moves a piece there, out of the library.
 - A file that had its own window before its folder became the library keeps it.
   That window doesn't hear when the file is renamed or trashed in the list, and
   asks when something is written there.

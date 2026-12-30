@@ -153,6 +153,12 @@ impl LibraryView {
         let Some((file, _)) = self.file_of(row, window, cx) else {
             return;
         };
+        // From another folder it would lead to another file, or to none.
+        let needs_folder = file.read_link().is_ok_and(|to| to.is_relative());
+        if needs_folder && matches!(about, About::Folder(..)) {
+            let says = t!("pieces.link", name = stem(&file));
+            return self.say(says.into_owned(), None, cx);
+        }
         let title = row.name(cx);
         let ask = cx.new(|cx| Ask::new(file.clone(), about, at, window, cx));
         cx.subscribe_in(&ask, window, move |this, _, Answer(to), window, cx| {
