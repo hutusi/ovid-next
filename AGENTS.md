@@ -63,11 +63,13 @@ Change them in the same commit as the code.
 - **What an input method commits is only text.** No Markdown rule, shortcut or
   automatic edit may act on it. What it shows before that isn't text at all:
   `Editor::snapshot` leaves it out, and no command does anything until the word
-  is done. Register commands with `Editor::command`, which sees to that.
+  is done. Register commands with `Editor::command`, or the app's own in
+  `windows::handle_commands`: both see to that.
 - **Test what happens in between.** Saving, typing, composing, undoing and
   quitting each work alone; bugs are where they meet.
   `ovid-app/tests/files/any_order.rs` does them in any order, with saves left
-  halfway and Ovid ending at any moment. A new action belongs in it.
+  halfway and Ovid ending at any moment, and `many_pieces.rs` goes from piece to
+  piece in the library. A new action belongs in one of them.
 - **`ovid-text`, `ovid-markdown` and `ovid-library` know nothing of GPUI**, and
   `ovid-editor` only plain `gpui`, not Kit.
 - **No test may depend on how fast the computer is.** Hold things still, or run
@@ -104,6 +106,10 @@ than it is worth. Don't add any without a case from real use; a comment will do.
   another disk may be the way out. The next change tries again. A crash before
   that brings back what the journal held, for the file it belonged to then.
 - The journals have the usual permissions. `~/Library` is closed to others.
-- A link that leads nowhere is replaced by the file.
+- A link that leads nowhere is replaced by the file. So is one that leads to a
+  new piece, if the piece then takes the link's name.
+- Two new pieces that begin with the same words and get their files in the same
+  moment, as they can after a crash, want the same name. The second one asks, but
+  is not in the list: closing the window shows it.
 - "Use the other" takes the file as it is then, even if it has changed again
   since the question. The page shows it, and undo brings back the writer's own.
