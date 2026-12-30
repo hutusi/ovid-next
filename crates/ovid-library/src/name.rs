@@ -17,7 +17,8 @@ pub fn of(text: &str) -> Option<String> {
     let words = title.split(apart).filter(|word| !word.is_empty());
     let name = words.collect::<Vec<_>>().join(" ");
     // A dot at the start would hide the file.
-    let name: String = name.trim_start_matches('.').chars().take(LONGEST).collect();
+    let name = name.trim_start_matches(['.', ' ']);
+    let name: String = name.chars().take(LONGEST).collect();
     let name = name.trim();
     (!name.is_empty()).then(|| name.to_owned())
 }
@@ -50,6 +51,7 @@ mod tests {
         assert_eq!(name("# 写给自己看\n\n正文"), "写给自己看");
         assert_eq!(name("Tela: 为 *独立* 网络/而做"), "Tela 为 独立 网络 而做");
         assert_eq!(name("...hidden"), "hidden");
+        assert_eq!(name(". . . Hello"), "Hello");
         assert_eq!(name(&"长".repeat(300)).chars().count(), LONGEST);
         assert_eq!(of(" \n\n"), None);
         assert_eq!(of("/"), None);
