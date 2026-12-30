@@ -20,8 +20,9 @@ enum Step {
     /// Show one of the files there are.
     Open(usize),
     /// Go to the first thing that Find finds, and if that is a word, write another
-    /// one over it. If there is nothing, begin a piece with the word.
-    Find(Option<char>),
+    /// one over it. If there is nothing, begin a piece with the word. Another app
+    /// may move everything down in one of the files before that.
+    Find(Option<char>, Option<usize>),
     /// Every word is a character that only this step has.
     Type,
     Compose,
@@ -42,7 +43,11 @@ fn step() -> impl Strategy<Value = Step> {
         2 => Just(Step::New),
         2 => (0usize..3).prop_map(Step::Choose),
         5 => (0usize..4).prop_map(Step::Open),
-        3 => prop::option::of(prop::sample::select(vec!['甲', '乙'])).prop_map(Step::Find),
+        3 => (
+            prop::option::of(prop::sample::select(vec!['甲', '乙'])),
+            prop::option::of(0usize..4),
+        )
+            .prop_map(|(old, moved)| Step::Find(old, moved)),
         6 => Just(Step::Type),
         2 => Just(Step::Compose),
         1 => Just(Step::Accept),
@@ -118,7 +123,7 @@ impl Model {
         closes
     }
 
-    fn find(&mut self, word: char, other: char) {
+    fn find(&mut self, word: char, other: char, moved: Option<usize>) {
         // Two new pieces that begin the same can want the same name.
         if self.begun.contains(&word) {
             return;
@@ -130,6 +135,11 @@ impl Model {
         assert_eq!(is_open, !composing);
         if is_open {
             self.cx.simulate_input(&word.to_string());
+            if let Some(n) = moved {
+                let paths = self.paths();
+                let path = &paths[n % paths.len()];
+                fs::write(path, format!("\n\n{}", on_disk(path))).unwrap();
+            }
             self.cx.simulate_keystrokes("enter");
             let is_new = |v: &PieceView, _: &gpui::App| v.path().is_none();
             if self.shown().read_with(&self.cx, is_new) {
@@ -233,7 +243,7 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
                 let open = |cx: &mut gpui::App| windows::open(path, cx).detach();
                 model.cx.update(|_, cx| cx.defer(open));
             }
-            Step::Find(old) => model.find(old.unwrap_or(word), word),
+            Step::Find(old, moved) => model.find(old.unwrap_or(word), word, moved),
             Step::Type => {
                 commit(&model.shown(), &word.to_string(), &mut model.cx);
                 model.words.insert(word);
