@@ -8,6 +8,7 @@ pub mod count;
 pub mod decorate;
 pub mod format;
 pub mod front_matter;
+pub mod gist;
 pub mod outline;
 pub mod tags;
 pub mod tree;

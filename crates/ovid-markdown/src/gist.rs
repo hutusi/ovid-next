@@ -1,0 +1,142 @@
+//! What a list shows of a piece: its title, and how it goes on.
+
+use crate::front_matter::{front_matter, FrontMatterKind};
+use crate::tags::only_tags;
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+
+/// How much of a piece is read for this, in bytes.
+const HEAD: usize = 2000;
+/// How long a preview gets, in characters. A list has room for less.
+const PREVIEW: usize = 160;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Gist {
+    /// What front matter calls the piece, or else its first line. Empty if
+    /// there is neither.
+    pub title: String,
+    /// The text after that, on one line.
+    pub preview: String,
+}
+
+/// The gist of `text`, without Markdown's marks. Lines that aren't there to be
+/// read, such as tags and code, are left out.
+pub fn gist(text: &str) -> Gist {
+    let front = front_matter(text);
+    let body = front.as_ref().map_or(0, |f| f.range.end);
+    let body = text.get(body..).unwrap_or_default();
+    let head = body.get(..body.floor_char_boundary(HEAD));
+    let mut lines = lines(head.unwrap_or_default()).into_iter();
+    let named = front.and_then(|f| title_in(text.get(f.range)?, f.kind));
+    let title = named.or_else(|| lines.next()).unwrap_or_default();
+    let preview = lines.collect::<Vec<_>>().join(" ");
+    Gist {
+        title,
+        preview: preview.chars().take(PREVIEW).collect(),
+    }
+}
+
+/// The lines of `markdown` as they are read, without empty ones.
+fn lines(markdown: &str) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    // How many things we are in that aren't read as text.
+    let mut hidden = 0;
+    for event in Parser::new_ext(markdown, crate::dialect_options()) {
+        match event {
+            Event::Start(Tag::Image { .. } | Tag::CodeBlock(_) | Tag::HtmlBlock) => hidden += 1,
+            Event::End(TagEnd::Image | TagEnd::CodeBlock | TagEnd::HtmlBlock) => hidden -= 1,
+            Event::Start(Tag::Emphasis | Tag::Strong | Tag::Strikethrough | Tag::Link { .. }) => {}
+            Event::Start(_) | Event::SoftBreak | Event::HardBreak => lines.push(String::new()),
+            Event::Text(t) | Event::Code(t) | Event::InlineMath(t) if hidden == 0 => {
+                if let Some(line) = lines.last_mut() {
+                    line.push_str(&t);
+                }
+            }
+            _ => {}
+        }
+    }
+    let lines = lines.iter().map(|line| line.trim());
+    lines
+        .filter(|line| !line.is_empty() && !only_tags(line))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The title that front matter gives, if it is on one line.
+fn title_in(front: &str, kind: FrontMatterKind) -> Option<String> {
+    let mark = match kind {
+        FrontMatterKind::Yaml => ':',
+        FrontMatterKind::Toml => '=',
+    };
+    let value = front.lines().find_map(|line| {
+        let (key, value) = line.split_once(mark)?;
+        (key.trim_end() == "title").then(|| value.trim())
+    })?;
+    let quoted = |quote: char| value.strip_prefix(quote)?.strip_suffix(quote);
+    let title = match (quoted('"'), quoted('\'')) {
+        (Some(title), _) => title.replace("\\\"", "\""),
+        (_, Some(title)) => title.replace("''", "'"),
+        // The rest is on the lines below.
+        _ if value.starts_with(['|', '>']) => return None,
+        _ => value.to_owned(),
+    };
+    (!title.is_empty()).then_some(title)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn of(text: &str) -> (String, String) {
+        let gist = gist(text);
+        (gist.title, gist.preview)
+    }
+
+    fn is(title: &str, preview: &str) -> (String, String) {
+        (title.into(), preview.into())
+    }
+
+    #[test]
+    fn the_first_line_is_the_title() {
+        assert_eq!(of(""), is("", ""));
+        assert_eq!(of("\n\n写给自己看"), is("写给自己看", ""));
+        assert_eq!(
+            of("# 写给自己看\n\n写作最难的部分，\n往往不是**开头**。\n\n## 先写\n\n- 一\n- 二"),
+            is("写给自己看", "写作最难的部分， 往往不是开头。 先写 一 二")
+        );
+        assert_eq!(of("一行\n又一行"), is("一行", "又一行"));
+        assert_eq!(
+            of("> *Voice* is a [thing](http://a.b) with `code`"),
+            is("Voice is a thing with code", "")
+        );
+    }
+
+    #[test]
+    fn what_is_not_read_is_left_out() {
+        assert_eq!(
+            of("#写作 #编程/AI\n\n![一张图](a.png)\n\n# 标题\n\n```rust\nfn a() {}\n```\n\n---\n\n正文\n\n#写作"),
+            is("标题", "正文")
+        );
+        assert_eq!(of("```\ncode\n```"), is("", ""));
+    }
+
+    #[test]
+    fn front_matter_can_name_a_piece() {
+        assert_eq!(
+            of("---\ndate: 2026-01-01\ntitle: \"The \\\"Pragmatic\\\" Writer: a note\"\n---\n\nVoice"),
+            is("The \"Pragmatic\" Writer: a note", "Voice")
+        );
+        assert_eq!(of("---\ntitle: 'It''s'\n---\n# H"), is("It's", "H"));
+        assert_eq!(of("+++\ntitle = \"好\"\n+++\n正文"), is("好", "正文"));
+        assert_eq!(of("---\ntitle: 好\n---\n"), is("好", ""));
+        assert_eq!(of("---\ntitle: >\n  long\n---\n# H\n\nx"), is("H", "x"));
+        assert_eq!(of("---\ndate: 1\n---\n# H"), is("H", ""));
+    }
+
+    #[test]
+    fn a_long_piece_is_cut_between_characters() {
+        let gist = gist(&"字".repeat(5000));
+        assert_eq!(gist.title.chars().count(), HEAD / 3);
+        let long = format!("题\n\n{}", "字".repeat(5000));
+        assert_eq!(super::gist(&long).preview.chars().count(), PREVIEW);
+    }
+}

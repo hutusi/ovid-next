@@ -1,3 +1,5 @@
 //! The files a writer keeps, and nothing about how they are shown.
 
 pub mod file;
+pub mod folder;
+pub mod name;

@@ -13,9 +13,9 @@ into Markdown, so there is nothing that could come back different
 ## Crates
 
 ```
-ovid-app ──┬── ovid-editor ──┬── ovid-markdown
-           │                 └── ovid-text
-           └── ovid-library ──── ovid-text
+ovid-app ──┬── ovid-editor ───┬── ovid-text
+           │                  └── ovid-markdown
+           └── ovid-library ───── ovid-markdown
 ```
 
 `ovid-app` also uses the lower two directly. Nothing points upwards.
@@ -24,7 +24,7 @@ ovid-app ──┬── ovid-editor ──┬── ovid-markdown
 |---|---|---|
 | `ovid-text` | The buffer: exact bytes, undo, which state is saved. The journal | no |
 | `ovid-markdown` | What the text means: blocks, marks, tags, front matter, length | no |
-| `ovid-library` | Reading and saving files | no |
+| `ovid-library` | The writer's folder: what is in it, reading and saving a file, what a new one is called | no |
 | `ovid-editor` | The page: layout, caret, selection, input methods | plain `gpui` only |
 | `ovid-app` | Windows, menus, colours, fonts, when to save, what to ask | yes, with GPUI Kit |
 
