@@ -5040,6 +5040,8 @@ dependencies = [
  "ovid-text",
  "proptest",
  "rust-i18n",
+ "serde",
+ "serde_json",
  "sys-locale",
  "tempfile",
 ]

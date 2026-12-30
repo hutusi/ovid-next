@@ -1,7 +1,9 @@
 //! Porcelain: the colours of the design, light and dark.
 
-use gpui::{Hsla, WindowAppearance, rgb};
+use crate::settings::Settings;
+use gpui::{App, Hsla, Window, WindowAppearance, rgb};
 use ovid_editor::Colors;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Theme {
@@ -45,7 +47,7 @@ impl Theme {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Appearance {
     #[default]
     MatchMac,
@@ -53,15 +55,17 @@ pub enum Appearance {
     Dark,
 }
 
-impl Appearance {
-    pub fn theme(self, mac: WindowAppearance) -> Theme {
-        let dark = match self {
-            Appearance::MatchMac => {
-                matches!(mac, WindowAppearance::Dark | WindowAppearance::VibrantDark)
-            }
+impl Theme {
+    /// The one the writer has chosen for `window`.
+    pub fn of(window: &Window, cx: &App) -> Self {
+        let dark = match cx.global::<Settings>().appearance {
+            Appearance::MatchMac => matches!(
+                window.appearance(),
+                WindowAppearance::Dark | WindowAppearance::VibrantDark
+            ),
             Appearance::Light => false,
             Appearance::Dark => true,
         };
-        if dark { Theme::dark() } else { Theme::light() }
+        if dark { Self::dark() } else { Self::light() }
     }
 }

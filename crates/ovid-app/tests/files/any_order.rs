@@ -93,7 +93,7 @@ fn answers(cx: &mut VisualTestContext) -> Vec<&'static str> {
 
 /// A window, the files it may write, and what should be so of them.
 struct Model {
-    view: Entity<PieceWindow>,
+    view: Entity<PieceView>,
     cx: VisualTestContext,
     journals: PathBuf,
     paths: Vec<PathBuf>,
@@ -139,7 +139,7 @@ impl Model {
             _ => {}
         }
         press(answer, &mut self.cx);
-        let taken = |v: &PieceWindow| (!v.has_trouble()).then(|| v.path().map(Path::to_owned));
+        let taken = |v: &PieceView| (!v.has_trouble()).then(|| v.path().map(Path::to_owned));
         if answer == "use_other"
             && let Some(path) = self.view.read_with(&self.cx, |v, _| taken(v)).flatten()
         {

@@ -26,7 +26,8 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
   already exists, Ovid asks what to do.
 - **Source Serif 4 and Noto Serif SC** come with the app. ⌘+ and ⌘− change the
   size of the text.
-- **Light and dark**, or whichever the Mac is using.
+- **Light and dark**, or whichever the Mac is using. Ovid remembers this and the
+  size of the text.
 - **English and 简体中文**, following the Mac's language.
 - **Length** at the foot of the page: characters in Chinese, words in other
   languages.

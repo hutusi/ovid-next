@@ -58,7 +58,7 @@ Change them in the same commit as the code.
   state it is, and only that state is then saved. Only one save is under way at
   a time. A window with unsaved words doesn't close, and one that can't be
   asked counts as having some. Whatever isn't in the file is in the window's
-  journal: call `PieceWindow::keep` wherever that changes.
+  journal: call `PieceView::keep` wherever that changes.
 - **What an input method commits is only text.** No Markdown rule, shortcut or
   automatic edit may act on it. What it shows before that isn't text at all:
   `Editor::snapshot` leaves it out, and no command does anything until the word

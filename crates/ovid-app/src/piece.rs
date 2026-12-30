@@ -1,6 +1,7 @@
-//! A window with one piece in it.
+//! One piece: its page, and getting it into its file.
 
-use crate::theme::{Appearance, Theme};
+use crate::settings::Settings;
+use crate::theme::Theme;
 use futures::FutureExt as _;
 use futures::future::Shared;
 use gpui::{
@@ -18,7 +19,7 @@ use rust_i18n::t;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-gpui::actions!(ovid, [Save, MatchMac, Light, Dark, Bigger, Smaller]);
+gpui::actions!(ovid, [Save]);
 
 /// How long after the last key a piece is saved.
 const SAVE_AFTER: Duration = Duration::from_millis(1000);
@@ -65,9 +66,9 @@ struct Place {
 /// that is.
 type Saving = Shared<Task<Result<(Version, State), Trouble>>>;
 
-type Answer = fn(&mut PieceWindow, &ClickEvent, &mut Window, &mut Context<PieceWindow>);
+type Answer = fn(&mut PieceView, &ClickEvent, &mut Window, &mut Context<PieceView>);
 
-pub struct PieceWindow {
+pub struct PieceView {
     editor: Entity<Editor>,
     place: Option<Place>,
     /// The panel that asks for a place is open.
@@ -82,12 +83,10 @@ pub struct PieceWindow {
     unsaved_since: Option<Instant>,
     count: Count,
     count_later: Option<Task<()>>,
-    appearance: Appearance,
-    text_size: f32,
     _subscriptions: Vec<Subscription>,
 }
 
-impl PieceWindow {
+impl PieceView {
     pub fn new(
         path: Option<PathBuf>,
         journal: Journal,
@@ -99,6 +98,7 @@ impl PieceWindow {
             Some(Err(trouble)) => (Buffer::new(), None, Some(trouble)),
             None => (Buffer::new(), None, None),
         };
+        cx.default_global::<Settings>();
         let count = length(&buffer.text());
         let editor = cx.new(|cx| {
             let mut editor = Editor::new(buffer, PageStyle::default(), cx);
@@ -110,6 +110,7 @@ impl PieceWindow {
                 EditorEvent::Changed => this.changed(cx),
             }),
             cx.observe_window_appearance(window, Self::restyle),
+            cx.observe_global_in::<Settings>(window, Self::restyle),
         ];
         let mut this = Self {
             editor,
@@ -122,8 +123,6 @@ impl PieceWindow {
             unsaved_since: None,
             count,
             count_later: None,
-            appearance: Appearance::default(),
-            text_size: 18.0,
             _subscriptions: subscriptions,
         };
         this.restyle(window, cx);
@@ -437,32 +436,14 @@ impl PieceWindow {
 
     // How it looks.
 
-    fn theme(&self, window: &Window) -> Theme {
-        self.appearance.theme(window.appearance())
-    }
-
-    fn style(&self, window: &Window) -> PageStyle {
-        PageStyle {
-            colors: self.theme(window).page,
-            text_size: self.text_size,
-            ..PageStyle::default()
-        }
-    }
-
     fn restyle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let style = self.style(window);
+        let style = PageStyle {
+            colors: Theme::of(window, cx).page,
+            text_size: cx.global::<Settings>().text_size,
+            ..PageStyle::default()
+        };
         self.editor.update(cx, |e, cx| e.set_style(style, cx));
         cx.notify();
-    }
-
-    pub fn set_appearance(&mut self, to: Appearance, window: &mut Window, cx: &mut Context<Self>) {
-        self.appearance = to;
-        self.restyle(window, cx);
-    }
-
-    fn resize_text(&mut self, by: f32, window: &mut Window, cx: &mut Context<Self>) {
-        self.text_size = (self.text_size + by).clamp(15.0, 22.0);
-        self.restyle(window, cx);
     }
 
     fn footer(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -557,9 +538,9 @@ fn length(text: &str) -> Count {
     count(text.get(body..).unwrap_or_default())
 }
 
-impl Render for PieceWindow {
+impl Render for PieceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme(window);
+        let theme = Theme::of(window, cx);
         let mut ui = font("Inter");
         ui.fallbacks = Some(gpui::FontFallbacks::from_fonts(vec!["PingFang SC".into()]));
         div()
@@ -572,21 +553,6 @@ impl Render for PieceWindow {
             .text_size(px(13.))
             .line_height(px(20.))
             .on_action(cx.listener(Self::on_save))
-            .on_action(cx.listener(|this, _: &MatchMac, window, cx| {
-                this.set_appearance(Appearance::MatchMac, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &Light, window, cx| {
-                this.set_appearance(Appearance::Light, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &Dark, window, cx| {
-                this.set_appearance(Appearance::Dark, window, cx)
-            }))
-            .on_action(
-                cx.listener(|this, _: &Bigger, window, cx| this.resize_text(1.0, window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &Smaller, window, cx| this.resize_text(-1.0, window, cx)),
-            )
             .child(
                 div()
                     .id("header")

@@ -2,6 +2,7 @@
 
 pub mod fonts;
 pub mod piece;
+pub mod settings;
 pub mod theme;
 
 use gpui::{
@@ -9,8 +10,9 @@ use gpui::{
     PathPromptOptions, Task, TitlebarOptions, Window, WindowBounds, WindowOptions, point, px, size,
 };
 use ovid_text::journal::{self, Hold, Journal, Unsaved};
-use piece::PieceWindow;
+use piece::PieceView;
 use rust_i18n::t;
+use settings::Settings;
 use std::path::PathBuf;
 
 rust_i18n::i18n!("../../locales", fallback = "en");
@@ -45,10 +47,12 @@ pub fn run() {
                 KeyBinding::new("cmd-q", Quit, None),
                 KeyBinding::new("cmd-o", Open, None),
                 KeyBinding::new("cmd-s", piece::Save, None),
-                KeyBinding::new("cmd-=", piece::Bigger, None),
-                KeyBinding::new("cmd-+", piece::Bigger, None),
-                KeyBinding::new("cmd--", piece::Smaller, None),
+                KeyBinding::new("cmd-=", settings::Bigger, None),
+                KeyBinding::new("cmd-+", settings::Bigger, None),
+                KeyBinding::new("cmd--", settings::Smaller, None),
             ]);
+            cx.set_global(Settings::read(support().join("settings.json")));
+            settings::handle_changes(cx);
             handle_quitting(cx);
             cx.on_action(|_: &Open, cx| ask_and_open(cx));
             cx.on_window_closed(|cx, _| {
@@ -63,11 +67,16 @@ pub fn run() {
         });
 }
 
+/// Where Ovid keeps what isn't the writer's.
+fn support() -> PathBuf {
+    let home = std::env::home_dir().unwrap_or_default();
+    home.join("Library/Application Support/Ovid")
+}
+
 /// Open what an Ovid that ended early left behind, and `file`. Without either,
 /// open an empty page.
 fn start(file: Option<PathBuf>, cx: &mut App) {
-    let home = std::env::home_dir().unwrap_or_default();
-    let folder = home.join("Library/Application Support/Ovid/Unsaved");
+    let folder = support().join("Unsaved");
     let (hold, left) = match journal::take(&folder) {
         Ok((hold, left)) => (Some(hold), left),
         Err(e) => {
@@ -105,7 +114,7 @@ fn quit(_: &Quit, cx: &mut App) {
     // GPUI is still busy with the window the keys went to, which can't be
     // asked about its piece until this has returned.
     cx.defer(|cx| {
-        if for_each_piece(cx, PieceWindow::save_now) {
+        if for_each_piece(cx, PieceView::save_now) {
             cx.quit();
         }
     });
@@ -115,11 +124,11 @@ fn quit(_: &Quit, cx: &mut App) {
 /// have unsaved words in it, so that is a no.
 fn for_each_piece(
     cx: &mut App,
-    ask: fn(&mut PieceWindow, &mut Window, &mut Context<PieceWindow>) -> bool,
+    ask: fn(&mut PieceView, &mut Window, &mut Context<PieceView>) -> bool,
 ) -> bool {
     let mut all = true;
     for window in cx.windows() {
-        if let Some(window) = window.downcast::<PieceWindow>() {
+        if let Some(window) = window.downcast::<PieceView>() {
             all &= window.update(cx, ask).unwrap_or(false);
         }
     }
@@ -180,7 +189,7 @@ fn open_window(
         ..WindowOptions::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
-        let view = cx.new(|cx| PieceWindow::new(file, journal, window, cx));
+        let view = cx.new(|cx| PieceView::new(file, journal, window, cx));
         if let Some(unsaved) = unsaved {
             view.update(cx, |view, cx| view.bring_back(&unsaved, cx));
         }
@@ -202,7 +211,8 @@ fn open_window(
 fn set_menus(cx: &App) {
     use gpui::OsAction;
     use ovid_editor::actions::*;
-    use piece::*;
+    use piece::Save;
+    use settings::*;
     let menu = |name: String, items: Vec<MenuItem>| Menu::new(name).items(items);
     cx.set_menus(vec![
         menu("Ovid".into(), vec![MenuItem::action(t!("menu.quit"), Quit)]),

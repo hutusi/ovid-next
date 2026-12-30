@@ -6,7 +6,8 @@ use gpui::{
     AppContext as _, EntityInputHandler as _, Focusable as _, HeadlessAppContext, px, size,
 };
 use ovid_app::fonts;
-use ovid_app::piece::PieceWindow;
+use ovid_app::piece::PieceView;
+use ovid_app::settings;
 use ovid_app::theme::Appearance;
 use ovid_editor::actions;
 use ovid_text::journal::Journal;
@@ -47,11 +48,12 @@ fn main() -> anyhow::Result<()> {
         cx.update(|cx| {
             gpui_kit::init(cx);
             fonts::load(cx);
+            settings::change(cx, |s| s.appearance = appearance);
         });
         let path = samples.join(sample);
         let journal = Journal::new(&folder.join("nowhere"));
         let window = cx.open_window(size(px(wide), px(900.)), |window, cx| {
-            let view = cx.new(|cx| PieceWindow::new(Some(path), journal, window, cx));
+            let view = cx.new(|cx| PieceView::new(Some(path), journal, window, cx));
             let focus = view.read(cx).editor().focus_handle(cx);
             window.focus(&focus, cx);
             window.activate_window();
@@ -59,10 +61,9 @@ fn main() -> anyhow::Result<()> {
         })?;
         cx.update_window(window.into(), |view, window, cx| -> anyhow::Result<()> {
             let view = view
-                .downcast::<PieceWindow>()
+                .downcast::<PieceView>()
                 .map_err(|_| anyhow::anyhow!("not a piece’s window"))?;
             view.update(cx, |view, cx| {
-                view.set_appearance(appearance, window, cx);
                 let (after, typed) = state(name);
                 view.editor().update(cx, |e, cx| {
                     let at = e.text().find(after).map_or(0, |i| i + after.len());

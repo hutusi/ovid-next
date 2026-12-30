@@ -108,11 +108,11 @@ can't be saved. The Dock and a logout don't ask an app; they only tell it. Ovid
 then saves what it can.
 
 Whatever isn't in a file is in a journal
-([ADR 0008](adr/0008-a-journal-for-each-window.md)). `PieceWindow::keep` tells it
+([ADR 0008](adr/0008-a-journal-for-each-window.md)). `PieceView::keep` tells it
 after every change and every save, and a thread writes it a quarter of a second
 later to `~/Library/Application Support/Ovid/Unsaved`. Only when the writer says
 where a piece goes does the save wait for the journal. When Ovid starts,
-`journal::take` finds what was left there and `PieceWindow::bring_back` puts it
+`journal::take` finds what was left there and `PieceView::bring_back` puts it
 back. Two Ovids can run at once: each holds a lock, and only one that is alone
 takes what it finds.
 

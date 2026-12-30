@@ -7,7 +7,7 @@ use gpui::{
     ScrollDelta, ScrollEvent, point, px, size,
 };
 use ovid_app::fonts;
-use ovid_app::piece::PieceWindow;
+use ovid_app::piece::PieceView;
 use ovid_text::journal::Journal;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -51,7 +51,7 @@ fn main() -> anyhow::Result<()> {
     });
     let started = Instant::now();
     let window = cx.open_window(size(px(960.), px(900.)), |window, cx| {
-        let view = cx.new(|cx| PieceWindow::new(Some(path), journal, window, cx));
+        let view = cx.new(|cx| PieceView::new(Some(path), journal, window, cx));
         let focus = view.read(cx).editor().focus_handle(cx);
         window.focus(&focus, cx);
         view
@@ -63,7 +63,7 @@ fn main() -> anyhow::Result<()> {
     );
     let editor = cx
         .update_window(window.into(), |view, _, cx| {
-            let view = view.downcast::<PieceWindow>().ok()?;
+            let view = view.downcast::<PieceView>().ok()?;
             Some(view.read(cx).editor().clone())
         })?
         .context("not a piece’s window")?;

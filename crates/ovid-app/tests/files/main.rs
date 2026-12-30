@@ -6,7 +6,7 @@ mod any_order;
 use gpui::{
     ClipboardItem, Entity, EntityInputHandler as _, KeyBinding, TestAppContext, VisualTestContext,
 };
-use ovid_app::piece::{PieceWindow, Save};
+use ovid_app::piece::{PieceView, Save};
 use ovid_editor::actions;
 use ovid_text::journal::{self, Journal};
 use std::fs;
@@ -24,7 +24,7 @@ fn piece(text: &str) -> (TempDir, PathBuf) {
 fn open<'a>(
     path: &Path,
     cx: &'a mut TestAppContext,
-) -> (Entity<PieceWindow>, &'a mut VisualTestContext) {
+) -> (Entity<PieceView>, &'a mut VisualTestContext) {
     open_window(Some(path), cx)
 }
 
@@ -32,7 +32,7 @@ fn open<'a>(
 fn open_window<'a>(
     path: Option<&Path>,
     cx: &'a mut TestAppContext,
-) -> (Entity<PieceWindow>, &'a mut VisualTestContext) {
+) -> (Entity<PieceView>, &'a mut VisualTestContext) {
     open_with(path, Journal::new(Path::new("/nowhere")), cx)
 }
 
@@ -40,10 +40,10 @@ fn open_with<'a>(
     path: Option<&Path>,
     journal: Journal,
     cx: &'a mut TestAppContext,
-) -> (Entity<PieceWindow>, &'a mut VisualTestContext) {
+) -> (Entity<PieceView>, &'a mut VisualTestContext) {
     let path = path.map(Path::to_owned);
     let (view, cx) = cx.add_window_view(|window, cx| {
-        let view = PieceWindow::new(path, journal, window, cx);
+        let view = PieceView::new(path, journal, window, cx);
         window.focus(
             &gpui::Focusable::focus_handle(view.editor().read(cx), cx),
             cx,
@@ -59,7 +59,7 @@ fn open_with<'a>(
 fn open_left<'a>(
     journals: &Path,
     cx: &'a mut TestAppContext,
-) -> Option<(Entity<PieceWindow>, &'a mut VisualTestContext, Option<u64>)> {
+) -> Option<(Entity<PieceView>, &'a mut VisualTestContext, Option<u64>)> {
     let (hold, mut left) = journal::take(journals).unwrap();
     hold.opened();
     assert!(left.len() < 2);
@@ -69,7 +69,7 @@ fn open_left<'a>(
     Some((view, cx, unsaved.version))
 }
 
-fn write_at(view: &Entity<PieceWindow>, at: usize, text: &str, cx: &mut VisualTestContext) {
+fn write_at(view: &Entity<PieceView>, at: usize, text: &str, cx: &mut VisualTestContext) {
     let editor = view.read_with(cx, |v, _| v.editor().clone());
     editor.update_in(cx, |e, window, cx| {
         e.place_caret(at, cx);
@@ -79,7 +79,7 @@ fn write_at(view: &Entity<PieceWindow>, at: usize, text: &str, cx: &mut VisualTe
 
 /// What an input method shows in the middle of a word. Nothing means it has
 /// taken the word back.
-fn compose(view: &Entity<PieceWindow>, text: &str, cx: &mut VisualTestContext) {
+fn compose(view: &Entity<PieceView>, text: &str, cx: &mut VisualTestContext) {
     let editor = view.read_with(cx, |v, _| v.editor().clone());
     editor.update_in(cx, |e, window, cx| {
         e.replace_and_mark_text_in_range(None, text, None, window, cx);
@@ -87,14 +87,14 @@ fn compose(view: &Entity<PieceWindow>, text: &str, cx: &mut VisualTestContext) {
 }
 
 /// The word an input method ends with.
-fn commit(view: &Entity<PieceWindow>, text: &str, cx: &mut VisualTestContext) {
+fn commit(view: &Entity<PieceView>, text: &str, cx: &mut VisualTestContext) {
     let editor = view.read_with(cx, |v, _| v.editor().clone());
     editor.update_in(cx, |e, window, cx| {
         e.replace_text_in_range(None, text, window, cx);
     });
 }
 
-fn page(view: &Entity<PieceWindow>, cx: &mut VisualTestContext) -> String {
+fn page(view: &Entity<PieceView>, cx: &mut VisualTestContext) -> String {
     view.read_with(cx, |v, cx| v.editor().read(cx).text())
 }
 
@@ -116,7 +116,7 @@ fn wait(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn may_close(view: &Entity<PieceWindow>, cx: &mut VisualTestContext) -> bool {
+fn may_close(view: &Entity<PieceView>, cx: &mut VisualTestContext) -> bool {
     view.update_in(cx, |v, window, cx| v.save_now(window, cx))
 }
 
