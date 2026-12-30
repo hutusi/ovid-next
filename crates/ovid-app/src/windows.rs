@@ -13,11 +13,15 @@ use gpui::{
 };
 use ovid_library::folder::inside;
 use ovid_library::name::is_same;
-use ovid_text::journal::{self, Journal, Unsaved};
+use ovid_text::journal::{self, Hold, Journal, Unsaved};
 use std::path::PathBuf;
 
-/// The folder that the journals are in.
-struct Journals(PathBuf);
+/// Where the journals are.
+struct Journals {
+    folder: PathBuf,
+    /// Until Ovid ends, or another one would take them as left behind.
+    hold: Option<Hold>,
+}
 
 impl Global for Journals {}
 
@@ -71,7 +75,10 @@ pub fn start(journals: PathBuf, file: Option<PathBuf>, cx: &mut App) {
             (None, vec![])
         }
     };
-    cx.set_global(Journals(journals));
+    cx.set_global(Journals {
+        folder: journals,
+        hold,
+    });
     let folder = folder(cx);
     let mut opened = vec![];
     // What was left goes to the library, unless its file is elsewhere.
@@ -106,13 +113,15 @@ pub fn start(journals: PathBuf, file: Option<PathBuf>, cx: &mut App) {
         for window in opened {
             window.await;
         }
-        if let Some(hold) = hold {
-            hold.opened();
-        }
-        // It may be in one of those windows.
-        if let Some(file) = file {
-            cx.update(|cx| open(file, cx));
-        }
+        cx.update(|cx| {
+            if let Some(hold) = &cx.global::<Journals>().hold {
+                hold.opened();
+            }
+            // It may be in one of those windows.
+            if let Some(file) = file {
+                open(file, cx);
+            }
+        });
     })
     .detach();
 }
@@ -137,7 +146,7 @@ pub fn open(file: PathBuf, cx: &mut App) {
                 return;
             }
         }
-        let journal = Journal::new(&cx.global::<Journals>().0);
+        let journal = Journal::new(&cx.global::<Journals>().folder);
         open_piece(Some(file), journal, None, cx).detach();
     });
 }
@@ -209,7 +218,7 @@ pub fn use_folder(folder: PathBuf, cx: &mut App) {
             return open_library(folder, None, vec![], cx).detach();
         };
         let _ = window.update(cx, |_, window, cx| {
-            let journals = cx.global::<Journals>().0.clone();
+            let journals = cx.global::<Journals>().folder.clone();
             let view = window.replace_root(cx, |window, cx| {
                 LibraryView::new(folder, None, vec![], journals, window, cx)
             });
@@ -232,7 +241,7 @@ fn open_library(
     left: Vec<(Journal, Unsaved)>,
     cx: &mut App,
 ) -> Task<()> {
-    let journals = cx.global::<Journals>().0.clone();
+    let journals = cx.global::<Journals>().folder.clone();
     open_window(1280., cx, |window, cx| {
         let view = cx.new(|cx| LibraryView::new(folder, file, left, journals, window, cx));
         set_up_library(&view, window, cx);

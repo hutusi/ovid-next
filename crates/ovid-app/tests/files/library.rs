@@ -228,6 +228,17 @@ fn what_a_crash_left_is_in_the_library(cx: &mut TestAppContext) {
     assert_eq!(on_disk(&elsewhere.path().join("c.md")), "我的丙");
 }
 
+#[gpui::test]
+fn a_second_ovid_takes_nothing_from_the_first(cx: &mut TestAppContext) {
+    let folder = folder_with(&[]);
+    let journals = TempDir::new().unwrap();
+    let windows = start(Some(folder.path()), journals.path(), None, cx);
+    let (view, cx) = enter(windows[0], cx);
+    cx.simulate_input("写");
+    shown(&view, cx).read_with(cx, |v, _| v.journal().finish());
+    assert!(journal::take(journals.path()).unwrap().1.is_empty());
+}
+
 /// How many windows there are after opening `file`.
 fn after_opening(file: &Path, cx: &mut TestAppContext) -> usize {
     cx.update(|cx| windows::open(file.to_owned(), cx));
