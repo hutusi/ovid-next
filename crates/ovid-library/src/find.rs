@@ -270,6 +270,8 @@ mod tests {
             ("[Open](https://openai.com)AI", "openai", "Open]"),
             ("foo![pic](figure.png)bar foobar", "foobar", "foo!"),
             ("**写**作和写作", "写作", "写**"),
+            // One character that is written as two.
+            ("&fjlig; j", "j", "fjlig"),
         ] {
             let text = format!("一\n\n{line}");
             let found = Query::new(words).unwrap().lines(&pieces(&[&text]), 9);
