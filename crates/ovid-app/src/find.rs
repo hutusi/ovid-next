@@ -126,11 +126,11 @@ impl Find {
         shelves: Vec<Shelf>,
         cx: &mut Context<Self>,
     ) {
-        // Until the folder has been looked at, there is nothing much to pick.
-        let picked = match self.entries.is_empty() {
-            true => None,
-            false => self.rows.get(self.picked).map(|row| row.choice.clone()),
-        };
+        let mut picked = self.rows.get(self.picked).map(|row| row.choice.clone());
+        // That comes first only if nothing was found.
+        if let (0, Some(Choice::Write(_) | Choice::Do(_))) = (self.picked, &picked) {
+            picked = None;
+        }
         (self.entries, self.shelves) = (entries, shelves);
         self.look(cx);
         let is_it = |row: &Row| Some(&row.choice) == picked.as_ref();

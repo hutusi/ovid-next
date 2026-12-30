@@ -223,6 +223,19 @@ fn the_pick_moves_with_its_row(cx: &mut TestAppContext) {
     }
 }
 
+/// Until then, only a new piece could be begun with them.
+#[gpui::test]
+fn what_is_found_after_all_is_picked(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let (view, cx) = find(&folder, cx);
+    cx.simulate_input("乙");
+    fs::write(folder.path().join("b.md"), "乙 1").unwrap();
+    view.update(cx, |v, cx| v.look(cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    assert_eq!(page_and_name(&view, cx).0, "乙 1");
+}
+
 /// Without waiting for its first save.
 #[gpui::test]
 fn a_new_piece_is_found_at_once(cx: &mut TestAppContext) {
