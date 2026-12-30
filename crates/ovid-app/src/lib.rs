@@ -189,7 +189,7 @@ fn open_window(
         ..WindowOptions::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
-        let view = cx.new(|cx| PieceView::new(file, journal, window, cx));
+        let view = cx.new(|cx| PieceView::new(file, None, journal, window, cx));
         if let Some(unsaved) = unsaved {
             view.update(cx, |view, cx| view.bring_back(&unsaved, cx));
         }

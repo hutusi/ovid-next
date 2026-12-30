@@ -11,6 +11,7 @@ use gpui::{
 };
 use ovid_editor::{Editor, EditorEvent, PageStyle};
 use ovid_library::file::{self, Expected, SaveError, Version};
+use ovid_library::name;
 use ovid_markdown::count::{Count, count};
 use ovid_markdown::front_matter;
 use ovid_text::journal::{Journal, Unsaved};
@@ -71,6 +72,13 @@ type Answer = fn(&mut PieceView, &ClickEvent, &mut Window, &mut Context<PieceVie
 pub struct PieceView {
     editor: Entity<Editor>,
     place: Option<Place>,
+    /// The library's folder, for a piece in it. A new one gets a file there by
+    /// itself.
+    home: Option<PathBuf>,
+    /// Ovid has named the file, so the name follows the first line. It does so
+    /// until the piece is closed: from then on others may know the file by its
+    /// name.
+    follows: bool,
     /// The panel that asks for a place is open.
     asking: bool,
     trouble: Option<Trouble>,
@@ -89,6 +97,7 @@ pub struct PieceView {
 impl PieceView {
     pub fn new(
         path: Option<PathBuf>,
+        home: Option<PathBuf>,
         journal: Journal,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -115,6 +124,8 @@ impl PieceView {
         let mut this = Self {
             editor,
             place,
+            home,
+            follows: false,
             asking: false,
             trouble,
             journal,
@@ -226,7 +237,7 @@ impl PieceView {
     fn save_soon(&mut self, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
         let since = *self.unsaved_since.get_or_insert(now);
-        if self.place.is_none() || self.must_choose() {
+        if self.has_nowhere_to_go() || self.must_choose() {
             return;
         }
         let left = (since + SAVE_WITHIN).saturating_duration_since(now);
@@ -240,19 +251,68 @@ impl PieceView {
         }));
     }
 
+    /// Whether only the writer can say where the piece is to be kept.
+    fn has_nowhere_to_go(&self) -> bool {
+        self.place.is_none() && self.home.is_none()
+    }
+
+    /// Where the piece is kept. A new one in the library gets its place now, if
+    /// there are any words in it.
+    fn find_place(&mut self, cx: &Context<Self>) -> Option<Place> {
+        if self.place.is_none()
+            && let Some(home) = &self.home
+        {
+            let text = self.editor.read(cx).snapshot().text();
+            if text.trim().is_empty() {
+                return None;
+            }
+            let name = name::of(&text).unwrap_or_else(|| t!("page.untitled").into_owned());
+            self.place = Some(Place {
+                path: name::place(home, &name, None),
+                expected: Expected::Nothing,
+            });
+            self.follows = true;
+            self.keep(cx);
+        }
+        self.place.clone()
+    }
+
+    /// Have the file's name say what the first line does, if Ovid has named it.
+    fn follow_first_line(&mut self, cx: &Context<Self>) {
+        let editor = self.editor.read(cx);
+        let Some(Place { path, .. }) = &mut self.place else {
+            return;
+        };
+        // The next save is soon enough, and does this again.
+        if !self.follows || editor.is_dirty() {
+            return;
+        }
+        let (Some(folder), Some(name)) = (path.parent(), name::of(&editor.text())) else {
+            return;
+        };
+        let to = name::place(folder, &name, Some(path));
+        if to != *path && std::fs::rename(&*path, &to).is_ok() {
+            *path = to;
+        }
+    }
+
     /// Write the page as it is now, without making the writer wait. During a
     /// save this does nothing.
     fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(Place { path, expected }) = self.place.clone() else {
-            return;
-        };
         if self.saving.is_some() {
             return;
         }
+        let Some(Place { path, expected }) = self.find_place(cx) else {
+            return;
+        };
         self.unsaved_since = None;
         self.save_later = None;
         let (text, state) = self.editor.update(cx, |e, _| e.begin_save());
+        let journal = self.journal.clone();
         let saving = cx.background_spawn(async move {
+            // It has to name the right file first, or after a crash the words
+            // could go to one that they were kept out of.
+            journal.finish();
             match file::save(&path, &text.bytes(), expected) {
                 Ok(version) => Ok((version, state)),
                 Err(e) => Err(Trouble::of(e, expected)),
@@ -278,6 +338,7 @@ impl PieceView {
                 if let Some(place) = &mut self.place {
                     place.expected = Expected::Version(version);
                 }
+                self.follow_first_line(cx);
                 None
             }
             Err(trouble) => Some(trouble),
@@ -298,7 +359,7 @@ impl PieceView {
         if saved {
             // The window closes now, and the app may end with it.
             self.journal.finish();
-        } else if self.place.is_none() {
+        } else if self.has_nowhere_to_go() {
             self.ask_where(window, cx);
         }
         saved
@@ -308,12 +369,12 @@ impl PieceView {
     /// are not, which nothing but the writer can change.
     fn write_now(&mut self, cx: &mut Context<Self>) -> bool {
         self.finish_save(cx);
-        let editor = self.editor.read(cx);
-        if !editor.is_dirty() {
+        if !self.editor.read(cx).is_dirty() {
             return true;
         }
-        if self.place.is_none() {
-            return editor.snapshot().text().trim().is_empty();
+        if self.find_place(cx).is_none() {
+            let text = self.editor.read(cx).snapshot().text();
+            return text.trim().is_empty();
         }
         if self.must_choose() {
             return false;
@@ -339,18 +400,9 @@ impl PieceView {
             Some(folder) => folder.to_owned(),
             None => std::env::home_dir().unwrap_or_default().join("Documents"),
         };
-        let text = self.editor.read(cx).snapshot().text();
-        let first = text
-            .lines()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or_default();
-        let name: String = first
-            .trim_start_matches(['#', ' '])
-            .chars()
-            .filter(|c| !matches!(c, '/' | ':' | '\\'))
-            .take(40)
-            .collect();
-        let answer = cx.prompt_for_new_path(&folder, Some(&format!("{}.md", name.trim())));
+        let name = name::of(&self.editor.read(cx).snapshot().text());
+        let name = name.unwrap_or_else(|| t!("page.untitled").into_owned());
+        let answer = cx.prompt_for_new_path(&folder, Some(&format!("{name}.md")));
         cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -366,7 +418,7 @@ impl PieceView {
     }
 
     fn on_save(&mut self, _: &Save, window: &mut Window, cx: &mut Context<Self>) {
-        if self.place.is_none() {
+        if self.has_nowhere_to_go() {
             self.ask_where(window, cx);
         } else if self.editor.read(cx).is_dirty() && !self.must_choose() {
             self.save(cx);
@@ -384,12 +436,10 @@ impl PieceView {
     ) {
         self.finish_save(cx);
         self.place = Some(Place { path, expected });
+        self.follows = false;
         window.set_window_title(&self.title());
         self.trouble = None;
-        // First of all, or a crash could still bring the words back to the
-        // file they were kept out of.
         self.keep(cx);
-        self.journal.finish();
         self.save(cx);
         cx.notify();
     }

@@ -51,7 +51,7 @@ fn main() -> anyhow::Result<()> {
     });
     let started = Instant::now();
     let window = cx.open_window(size(px(960.), px(900.)), |window, cx| {
-        let view = cx.new(|cx| PieceView::new(Some(path), journal, window, cx));
+        let view = cx.new(|cx| PieceView::new(Some(path), None, journal, window, cx));
         let focus = view.read(cx).editor().focus_handle(cx);
         window.focus(&focus, cx);
         view

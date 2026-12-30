@@ -53,7 +53,7 @@ fn main() -> anyhow::Result<()> {
         let path = samples.join(sample);
         let journal = Journal::new(&folder.join("nowhere"));
         let window = cx.open_window(size(px(wide), px(900.)), |window, cx| {
-            let view = cx.new(|cx| PieceView::new(Some(path), journal, window, cx));
+            let view = cx.new(|cx| PieceView::new(Some(path), None, journal, window, cx));
             let focus = view.read(cx).editor().focus_handle(cx);
             window.focus(&focus, cx);
             window.activate_window();

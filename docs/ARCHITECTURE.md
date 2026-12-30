@@ -82,14 +82,17 @@ a distance from its top, so an edit further up doesn't move what is being read.
 ## A save
 
 `piece.rs` in `ovid-app` decides when: a second after the last key, at least
-every five seconds while writing goes on, on ⌘S, and before a window closes.
+every five seconds while writing goes on, on ⌘S, and before a window closes. A
+new piece in the library gets its file first, named after its first line
+([ADR 0009](adr/0009-a-new-piece-names-its-own-file.md)).
 
 1. `Editor::begin_save` gives the text without a half-composed word, and the
    state it is. From here on the page counts as unsaved.
-2. In the background, `file::save` writes a new file beside the old one. It then
-   looks whether the old one still holds the version Ovid knows, gives the new
-   one the old one's permissions, Finder tags and creation date, and puts it in
-   its place ([ADR 0004](adr/0004-a-save-gives-way-to-other-apps.md)).
+2. In the background, the journal first writes down where the piece belongs.
+   Then `file::save` writes a new file beside the old one. It looks whether the
+   old one still holds the version Ovid knows, gives the new one the old one's
+   permissions, Finder tags and creation date, and puts it in its place
+   ([ADR 0004](adr/0004-a-save-gives-way-to-other-apps.md)).
 3. If that worked, the state from step 1 is the saved one. If the writer has
    typed since, the page stays unsaved. If they undo back to that state, it is
    saved.
@@ -110,8 +113,7 @@ then saves what it can.
 Whatever isn't in a file is in a journal
 ([ADR 0008](adr/0008-a-journal-for-each-window.md)). `PieceView::keep` tells it
 after every change and every save, and a thread writes it a quarter of a second
-later to `~/Library/Application Support/Ovid/Unsaved`. Only when the writer says
-where a piece goes does the save wait for the journal. When Ovid starts,
+later to `~/Library/Application Support/Ovid/Unsaved`. When Ovid starts,
 `journal::take` finds what was left there and `PieceView::bring_back` puts it
 back. Two Ovids can run at once: each holds a lock, and only one that is alone
 takes what it finds.
