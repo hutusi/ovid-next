@@ -14,7 +14,7 @@ const IN_ONE: usize = 3;
 const BEFORE: usize = 16;
 const SHOWN: usize = 160;
 /// What Markdown may have between two characters that are read as one word.
-const MARKS: &str = r"(?:[*_~`$\\\[]|\](?:\([^)\n]*\))?)*";
+const MARKS: &str = r"(?:[*_~`$\\\[]|\](?:\([^\n]*?\))?)*";
 
 /// The words to find, which can be in any order. Capital letters are the same as
 /// small ones.
@@ -261,6 +261,11 @@ mod tests {
             assert_eq!(lines(words, &entries).len(), 1, "{words}");
         }
         assert!(lines("**写作**的", &entries).is_empty());
+        // Wikipedia has addresses like these.
+        for address in ["http://a.b/c_(d)", "<http://a.b/c_(d)>"] {
+            let entries = pieces(&[&format!("一\n\n[加盐]({address})再哈希")]);
+            assert_eq!(lines("加盐再", &entries), ["加盐再哈希"], "{address}");
+        }
     }
 
     /// What is in the middle isn't seen, and would be gone with the next key.
