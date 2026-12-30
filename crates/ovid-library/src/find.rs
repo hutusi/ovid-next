@@ -141,6 +141,7 @@ impl Query {
 mod tests {
     use super::*;
     use crate::folder::look;
+    use proptest::prelude::*;
     use std::fs;
     use std::time::{Duration, SystemTime};
     use tempfile::TempDir;
@@ -250,6 +251,29 @@ mod tests {
             let start = text.find(there).unwrap();
             assert_eq!(found[0].at, start..start, "{line}");
         }
+    }
+
+    /// Whatever the Markdown is, and even if it is none.
+    #[test]
+    fn exactly_the_words_are_selected_or_nothing() {
+        let bits = [
+            "ab", "a", "b", " ", "*", "**", "_", "`", "$", "- ", "[", "](ab)", "![", "<ab>",
+            "&amp;", "\\", "\n",
+        ];
+        let text = prop::collection::vec(prop::sample::select(bits.to_vec()), 1..15);
+        let piece = &pieces(&["一"])[0];
+        // One in some hundred of these has the words in several parts.
+        proptest!(ProptestConfig::with_cases(5000), |(text in text)| {
+            let mut entry = Entry::clone(piece);
+            entry.text = text.concat();
+            let now = format!("新\n{}\n", entry.text);
+            for line in Query::new("ab").unwrap().lines(&[Arc::new(entry.clone())], 9) {
+                let there = line.place_in(&now).unwrap();
+                for (text, at) in [(&entry.text, line.at), (&now, there)] {
+                    prop_assert!(matches!(text.get(at), Some("" | "ab")));
+                }
+            }
+        });
     }
 
     #[test]
