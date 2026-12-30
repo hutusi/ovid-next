@@ -2,7 +2,8 @@
 
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher as _};
 use ovid_markdown::gist::{Gist, gist};
-use std::collections::HashMap;
+use ovid_markdown::tags;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,26 +14,42 @@ use std::time::SystemTime;
 pub struct Entry {
     pub path: PathBuf,
     pub gist: Gist,
+    pub tags: BTreeSet<String>,
     pub modified: SystemTime,
     size: u64,
 }
 
-/// The pieces in `folder` and in the folders in it, the latest first. Those
-/// that are still as they were in `before` are not read again.
-pub fn look(folder: &Path, before: &[Arc<Entry>]) -> Vec<Arc<Entry>> {
+/// What is in the writer's folder.
+#[derive(Debug, Clone, Default)]
+pub struct Contents {
+    /// The pieces, the latest first.
+    pub entries: Vec<Arc<Entry>>,
+    /// The folders for pieces, as paths from the writer's folder: those that
+    /// have some, and those that have nothing yet. One with only pictures in it
+    /// is none.
+    pub folders: BTreeSet<PathBuf>,
+    /// The tags of the pieces, and those above them.
+    pub tags: BTreeSet<PathBuf>,
+}
+
+/// What is in `folder` and in the folders in it. Pieces that are still as they
+/// were in `before` are not read again.
+pub fn look(folder: &Path, before: &[Arc<Entry>]) -> Contents {
     let before: HashMap<_, _> = before.iter().map(|e| (e.path.as_path(), e)).collect();
-    let mut entries = vec![];
-    let mut folders = vec![folder.to_owned()];
-    while let Some(folder) = folders.pop() {
+    let (mut entries, mut empty) = (vec![], vec![]);
+    let mut to_read = vec![folder.to_owned()];
+    while let Some(folder) = to_read.pop() {
+        let mut is_empty = true;
         // One that can't be read has nothing to show.
-        for item in fs::read_dir(folder).into_iter().flatten().flatten() {
+        for item in fs::read_dir(&folder).into_iter().flatten().flatten() {
             let path = item.path();
             if is_hidden(&path) {
                 continue;
             }
+            is_empty = false;
             // A link to a folder is not followed: it may lead back here.
             if item.file_type().is_ok_and(|t| t.is_dir()) {
-                folders.push(path);
+                to_read.push(path);
             } else if is_piece(&path)
                 && let Ok(metadata) = fs::metadata(&path)
                 && metadata.is_file()
@@ -41,9 +58,27 @@ pub fn look(folder: &Path, before: &[Arc<Entry>]) -> Vec<Arc<Entry>> {
                 entries.extend(entry(path, &metadata, known));
             }
         }
+        if is_empty {
+            empty.push(folder);
+        }
     }
     entries.sort_by(|a, b| (b.modified, &a.path).cmp(&(a.modified, &b.path)));
-    entries
+    let holding = entries.iter().filter_map(|entry| entry.path.parent());
+    let holding = holding.chain(empty.iter().map(PathBuf::as_path));
+    let folders = with_those_above(holding.filter_map(|path| path.strip_prefix(folder).ok()));
+    let tags = with_those_above(entries.iter().flat_map(|e| &e.tags).map(Path::new));
+    Contents {
+        entries,
+        folders,
+        tags,
+    }
+}
+
+fn with_those_above<'a>(paths: impl Iterator<Item = &'a Path>) -> BTreeSet<PathBuf> {
+    let all = paths.flat_map(Path::ancestors);
+    all.filter(|path| !path.as_os_str().is_empty())
+        .map(Path::to_owned)
+        .collect()
 }
 
 fn entry(path: PathBuf, metadata: &Metadata, known: Option<&Arc<Entry>>) -> Option<Arc<Entry>> {
@@ -54,8 +89,10 @@ fn entry(path: PathBuf, metadata: &Metadata, known: Option<&Arc<Entry>>) -> Opti
     let bytes = fs::read(&path).ok()?;
     // Some apps on Windows put this mark first. It isn't text.
     let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+    let text = String::from_utf8_lossy(text);
     Some(Arc::new(Entry {
-        gist: gist(&String::from_utf8_lossy(text)),
+        gist: gist(&text),
+        tags: tags::of(&text),
         path,
         modified,
         size,
@@ -148,11 +185,34 @@ mod tests {
         fs::create_dir(at("夹.md")).unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(folder.path(), at("回来")).unwrap();
-        let entries = look(folder.path(), &[]);
+        let entries = look(folder.path(), &[]).entries;
         assert_eq!(titles(&entries), ["四", "二", "三", "一", "五"]);
         assert_eq!(entries[3].gist.preview, "第一篇");
         assert_eq!(entries[3].path, at("一.md"));
-        assert!(look(&at("nowhere"), &[]).is_empty());
+        assert!(look(&at("nowhere"), &[]).entries.is_empty());
+    }
+
+    #[test]
+    fn folders_and_tags_come_with_those_above_them() {
+        let folder = TempDir::new().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        write(&at("一.md"), "一\n\n#编程/AI #写作", 1);
+        write(&at("文章/年度总结/二.md"), "二\n\n#写作", 1);
+        write(&at("图片/猫.png"), "", 1);
+        write(&at("相册/图片/狗.png"), "", 1);
+        fs::create_dir_all(at("将来/空的")).unwrap();
+        write(&at("新的/.DS_Store"), "", 1);
+        let contents = look(folder.path(), &[]);
+        let said = |paths: &BTreeSet<PathBuf>| {
+            let paths = paths.iter().map(|path| path.to_str().unwrap().to_owned());
+            paths.collect::<Vec<_>>()
+        };
+        assert_eq!(
+            said(&contents.folders),
+            ["将来", "将来/空的", "文章", "文章/年度总结", "新的"]
+        );
+        assert_eq!(said(&contents.tags), ["写作", "编程", "编程/AI"]);
+        assert!(look(&at("将来/空的"), &[]).folders.is_empty());
     }
 
     #[test]
@@ -161,14 +221,14 @@ mod tests {
         let (a, b) = (folder.path().join("a.md"), folder.path().join("b.md"));
         write(&a, "一", 1);
         write(&b, "二", 2);
-        let before = look(folder.path(), &[]);
+        let before = look(folder.path(), &[]).entries;
         write(&a, "三", 3);
-        let after = look(folder.path(), &before);
+        let after = look(folder.path(), &before).entries;
         assert_eq!(titles(&after), ["三", "二"]);
         assert!(Arc::ptr_eq(&after[1], &before[0]));
         assert!(!Arc::ptr_eq(&after[0], &before[1]));
         fs::remove_file(b).unwrap();
-        assert_eq!(titles(&look(folder.path(), &after)), ["三"]);
+        assert_eq!(titles(&look(folder.path(), &after).entries), ["三"]);
     }
 
     #[test]
@@ -176,7 +236,7 @@ mod tests {
         let folder = TempDir::new().unwrap();
         let path = folder.path().join("一.md");
         write(&path, "\u{feff}---\ntitle: 一\n---\n第一篇", 1);
-        let entries = look(folder.path(), &[]);
+        let entries = look(folder.path(), &[]).entries;
         assert_eq!(titles(&entries), ["一"]);
         assert_eq!(entries[0].gist.preview, "第一篇");
     }

@@ -129,7 +129,7 @@ impl LibraryView {
         }
         self.looking = true;
         let (folder, before) = (self.folder.clone(), self.entries.clone());
-        let entries = cx.background_spawn(async move { folder::look(&folder, &before) });
+        let entries = cx.background_spawn(async move { folder::look(&folder, &before).entries });
         cx.spawn(async move |this, cx| {
             let entries = entries.await;
             let _ = this.update(cx, |this, cx| {
