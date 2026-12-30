@@ -38,8 +38,13 @@ impl Line {
         let before = self.entry.text.get(..self.at.start)?;
         let start = before.rfind('\n').map_or(0, |at| at + 1);
         let line = self.entry.text.get(start..)?.lines().next()?;
-        let there = text.match_indices(line).map(|(at, _)| at);
-        let now = there.min_by_key(|at| at.abs_diff(start))?;
+        let mut end = 0;
+        let lines = text.split_inclusive('\n').map(|line| {
+            end += line.len();
+            (end - line.len(), line)
+        });
+        let same = lines.filter(|(_, now)| now.trim_end() == line.trim_end());
+        let (now, _) = same.min_by_key(|(at, _)| at.abs_diff(start))?;
         Some(now + self.at.start - start..now + self.at.end - start)
     }
 }
@@ -260,6 +265,7 @@ mod tests {
             ),
             ("写作".to_owned(), Some(0..6)),
             ("写".to_owned(), None),
+            ("[a](http://写作.org)".to_owned(), None),
         ] {
             assert_eq!(last.place_in(&now), there, "{now}");
         }
