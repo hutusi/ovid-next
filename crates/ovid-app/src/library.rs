@@ -176,7 +176,7 @@ impl LibraryView {
             false => self.choose(Shelf::Everything, cx),
         }
         if let Some(find) = &self.find {
-            let (entries, shelves) = (self.entries.clone(), self.shelves.all());
+            let (entries, shelves) = (self.entries_now(cx), self.shelves.all());
             find.update(cx, |find, cx| find.take_in(entries, shelves, cx));
         }
     }
@@ -322,7 +322,7 @@ impl LibraryView {
             return self.focus(window, cx);
         }
         self.end_word(window, cx);
-        let (entries, shelves) = (self.entries.clone(), self.shelves.all());
+        let (entries, shelves) = (self.entries_now(cx), self.shelves.all());
         let find = cx.new(|cx| Find::new(entries, shelves, window, cx));
         cx.subscribe_in(&find, window, |this, _, done: &Done, window, cx| {
             this.focus(window, cx);
@@ -333,6 +333,21 @@ impl LibraryView {
         .detach();
         self.find = Some(find);
         cx.notify();
+    }
+
+    /// The pieces, with those that are open saying what is on their pages. That
+    /// may not be in the file yet, and Find has to know where it is.
+    fn entries_now(&self, cx: &App) -> Vec<Arc<Entry>> {
+        let mut entries = self.entries.clone();
+        for piece in &self.open {
+            let piece = piece.read(cx);
+            let is_it = |e: &&mut Arc<Entry>| piece.path() == Some(&e.path);
+            if let Some(entry) = entries.iter_mut().find(is_it) {
+                let text = piece.editor().read(cx).snapshot().text();
+                *entry = Arc::new(entry.saying(text));
+            }
+        }
+        entries
     }
 
     fn go_to(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {

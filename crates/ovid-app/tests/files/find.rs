@@ -53,6 +53,7 @@ fn a_piece_is_found_by_its_name(cx: &mut TestAppContext) {
     // The keys go to the page again.
     cx.simulate_input("好");
     assert_eq!(page_and_name(&view, cx).0, "好# 乙");
+    cx.dispatch_action(actions::Undo);
     cx.dispatch_action(Find);
     cx.simulate_input("乙");
     cx.simulate_keystrokes("down down up enter");
@@ -230,4 +231,28 @@ fn the_button_ends_the_word_on_the_page(cx: &mut TestAppContext) {
     // The next word doesn't take the place of the letters.
     commit(&piece, "二", cx);
     assert_eq!(page(&piece, cx), "yi二甲");
+}
+
+/// Whatever the page says that the file doesn't say yet.
+#[gpui::test]
+fn words_are_found_where_they_are_now(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "Here is needle.")]);
+    let (view, cx) = find(&folder, cx);
+    cx.simulate_keystrokes("enter");
+    write_at(&shown(&view, cx), 0, "Title\n\n早 ", cx);
+    cx.dispatch_action(Find);
+    cx.simulate_input("needle");
+    // Saved or not.
+    for _ in 0..2 {
+        cx.simulate_keystrokes("enter");
+        assert_eq!(selected(&view, cx), "needle");
+        cx.dispatch_action(Find);
+        cx.simulate_input("needle");
+        wait(cx);
+    }
+    cx.simulate_keystrokes("escape");
+    cx.dispatch_action(Find);
+    cx.simulate_input("早");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(selected(&view, cx), "早");
 }
