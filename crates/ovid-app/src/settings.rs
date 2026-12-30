@@ -5,6 +5,7 @@ use gpui::{App, BorrowAppContext as _, Global};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
+use tempfile::NamedTempFile;
 
 gpui::actions!(
     ovid,
@@ -61,10 +62,13 @@ impl Settings {
         let Some(file) = &self.file else {
             return Ok(());
         };
-        if let Some(folder) = file.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        fs::write(file, serde_json::to_vec_pretty(self)?)
+        let folder = file.parent().unwrap_or(file);
+        fs::create_dir_all(folder)?;
+        // If the disk is full, the old ones stay.
+        let new = NamedTempFile::new_in(folder)?;
+        serde_json::to_writer_pretty(&new, self)?;
+        new.persist(file)?;
+        Ok(())
     }
 }
 
