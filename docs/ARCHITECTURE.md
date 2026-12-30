@@ -102,12 +102,12 @@ all of them, and so is a new one while it is on the page.
 of every entry on each key press, without a pause or a task in the background:
 the text is there from the last look, and 60 MB of real writing take less than
 20 ms. So Enter always means the row one sees. It looks for lines in which the
-words could be once Markdown's marks are gone, and reads only those. What isn't saved yet is saved when Find
-opens, and is found then. A page can still say something else than its file did,
-so a found line is looked for once more on the page (`Line::place_in`). Either
-exactly the words that were found are selected then, or nothing. The field is
-GPUI Kit's. What an input method shows there isn't looked for, and until the word
-is done no key does anything else.
+words could be once Markdown's marks are gone, and reads only those. What isn't
+saved yet is saved when Find opens, and is found then. A page can still say
+something else than its file did, so a found line is looked for once more on the
+page (`Line::place_in`). Either exactly the words that were found are selected
+then, or nothing. The field is GPUI Kit's. What an input method shows there isn't
+looked for, and until the word is done no key does anything else.
 
 The library shows one piece, a `PieceView`, and keeps those that were edited:
 they may have unsaved words, and undo still works when the writer comes back.

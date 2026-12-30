@@ -35,6 +35,7 @@ After this the first Ovid can retire.
 ## Release
 
 - An app to download, signed, that updates itself
+- Say so when macOS doesn't let Ovid into the folder. The list is just empty then
 
 ## Not planned
 

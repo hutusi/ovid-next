@@ -210,7 +210,8 @@ impl LibraryView {
         self.watching = Some(cx.spawn(async move |this, cx| {
             let _watch = match watch.await {
                 Ok(watch) => watch,
-                // The list is then right after each save, and at the start.
+                // The list is then right after each save, and at the start. (So it
+                // is with what is written between the first look and this.)
                 Err(e) => return eprintln!("ovid: can’t see changes in the folder: {e}"),
             };
             while changes.next().await.is_some() {

@@ -64,7 +64,8 @@ Change them in the same commit as the code.
   automatic edit may act on it. What it shows before that isn't text at all:
   `Editor::snapshot` leaves it out, and no command does anything until the word
   is done. Register commands with `Editor::command`, or the app's own in
-  `windows::handle_commands`: both see to that.
+  `windows::handle_commands`: both see to that. Only those in `settings.rs` don't
+  wait: they change how things look, and the word goes on.
 - **Test what happens in between.** Saving, typing, composing, undoing and
   quitting each work alone; bugs are where they meet.
   `ovid-app/tests/files/any_order.rs` does them in any order, with saves left
@@ -115,6 +116,10 @@ than it is worth. Don't add any without a case from real use; a comment will do.
   and the folder has been looked at: after about 20 ms with 5,000 pieces, later
   if the disk has to wake up. Whoever chooses something before that can begin a
   second piece with the same words, or get to another piece than the one picked.
+- If another app writes to the same file while Find is open, the pick can go to
+  the line that has come to that place. A letter whose accent is stored apart is
+  left out when only the letter was looked for.
+- What was undone can't be redone after another app's change has been shown.
 - Two new pieces that begin with the same words and get their files in the same
   moment, as they can after a crash, want the same name. The second one asks, but
   is not in the list: closing the window shows it.

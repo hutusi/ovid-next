@@ -41,7 +41,8 @@ pub fn of(text: &str) -> BTreeSet<String> {
 
 /// The names in a list like `[a, b]`, or with one on each line, as YAML and TOML
 /// write it. A comma in a name, or a comment after the list, gives names that
-/// aren't there: nobody has been seen to write that.
+/// aren't there, and in TOML the lines have to be indented: nobody has been seen
+/// to write anything else.
 fn in_list(value: &str) -> BTreeSet<String> {
     let mut lines = value.lines();
     let first = lines.next();
