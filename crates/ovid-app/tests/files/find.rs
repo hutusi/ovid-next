@@ -186,6 +186,28 @@ fn another_look_leaves_the_pick(cx: &mut TestAppContext) {
     assert_eq!(page_and_name(&view, cx).1, "a");
 }
 
+/// Another app writes something that comes in above it.
+#[gpui::test]
+fn the_pick_moves_with_its_row(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("b.md", "写作 b"), ("c.md", "再写作 c")]);
+    let (view, cx) = find(&folder, cx);
+    cx.simulate_input("写作");
+    for (new, picked) in [("a.md", "b"), ("d.md", "c")] {
+        fs::write(folder.path().join(new), "写作 new").unwrap();
+        view.update(cx, |v, cx| v.look(cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("enter");
+        assert_eq!(page_and_name(&view, cx).1, picked);
+        // Once more, with the second of the two.
+        fs::remove_file(folder.path().join(new)).unwrap();
+        cx.dispatch_action(Find);
+        view.update(cx, |v, cx| v.look(cx));
+        cx.run_until_parked();
+        cx.simulate_input("写作");
+        cx.simulate_keystrokes("down");
+    }
+}
+
 /// Right after the start, the folder has not been looked at yet.
 #[gpui::test]
 fn find_shows_what_is_there_once_it_is_known(cx: &mut TestAppContext) {

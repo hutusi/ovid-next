@@ -39,6 +39,18 @@ pub enum Choice {
     Do(Rc<dyn Action>),
 }
 
+impl PartialEq for Choice {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Piece(a, at), Self::Piece(b, there)) => a == b && at == there,
+            (Self::Shelf(a), Self::Shelf(b)) => a == b,
+            (Self::Write(a), Self::Write(b)) => a == b,
+            (Self::Do(a), Self::Do(b)) => a.partial_eq(&**b),
+            _ => false,
+        }
+    }
+}
+
 /// The writer has chosen something, or wants nothing.
 pub struct Done(pub Option<Choice>);
 
@@ -113,12 +125,15 @@ impl Find {
         shelves: Vec<Shelf>,
         cx: &mut Context<Self>,
     ) {
+        // Until the folder has been looked at, there is nothing much to pick.
+        let picked = match self.entries.is_empty() {
+            true => None,
+            false => self.rows.get(self.picked).map(|row| row.choice.clone()),
+        };
         (self.entries, self.shelves) = (entries, shelves);
-        let picked = self.rows.get(self.picked).map(|row| row.name.clone());
         self.look(cx);
-        if self.rows.get(self.picked).map(|row| &row.name) != picked.as_ref() {
-            self.picked = 0;
-        }
+        let is_it = |row: &Row| Some(&row.choice) == picked.as_ref();
+        self.pick(self.rows.iter().position(is_it).unwrap_or(0), cx);
     }
 
     /// Work out what the words that were typed lead to.
