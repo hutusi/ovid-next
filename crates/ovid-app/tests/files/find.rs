@@ -199,3 +199,35 @@ fn find_shows_what_is_there_once_it_is_known(cx: &mut TestAppContext) {
     });
     assert!(is_listed("found 甲", cx));
 }
+
+/// The library is looked at in the middle of a word, which is then taken back.
+#[gpui::test]
+fn a_word_taken_back_is_not_looked_for(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let (view, cx) = find(&folder, cx);
+    let field = field(&view, cx);
+    for shown in ["jia", ""] {
+        field.update_in(cx, |f, window, cx| {
+            f.replace_and_mark_text_in_range(None, shown, None, window, cx);
+        });
+        view.update(cx, |v, cx| v.look(cx));
+        assert!(is_listed("found 甲", cx));
+    }
+    cx.simulate_keystrokes("enter");
+    assert_eq!(page_and_name(&view, cx).0, "甲");
+}
+
+#[gpui::test]
+fn the_button_ends_the_word_on_the_page(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let (view, cx) = find(&folder, cx);
+    cx.simulate_keystrokes("enter");
+    let piece = shown(&view, cx);
+    compose(&piece, "yi", cx);
+    press("open_find", cx);
+    assert!(is_open(cx));
+    cx.simulate_keystrokes("escape");
+    // The next word doesn't take the place of the letters.
+    commit(&piece, "二", cx);
+    assert_eq!(page(&piece, cx), "yi二甲");
+}

@@ -272,11 +272,8 @@ impl LibraryView {
 
     fn show(&mut self, piece: Entity<PieceView>, window: &mut Window, cx: &mut Context<Self>) {
         if piece != self.shown {
-            let before = std::mem::replace(&mut self.shown, piece.clone());
-            // The input method goes on with the new page, so what it was
-            // showing on this one stays as it is.
-            let editor = before.read(cx).editor().clone();
-            editor.update(cx, |e, cx| e.unmark_text(window, cx));
+            self.end_word(window, cx);
+            self.shown = piece.clone();
             if !self.open.contains(&piece) {
                 self.open.push(piece);
             }
@@ -287,6 +284,13 @@ impl LibraryView {
             self.set_rows(cx);
         }
         self.focus(window, cx);
+    }
+
+    /// The input method goes on somewhere else, so what it is showing on the page
+    /// stays as it is.
+    fn end_word(&self, window: &mut Window, cx: &mut App) {
+        let editor = self.shown.read(cx).editor().clone();
+        editor.update(cx, |e, cx| e.unmark_text(window, cx));
     }
 
     /// Have the keys go to the page.
@@ -317,6 +321,7 @@ impl LibraryView {
         if self.find.is_some() {
             return self.focus(window, cx);
         }
+        self.end_word(window, cx);
         let (entries, shelves) = (self.entries.clone(), self.shelves.all());
         let find = cx.new(|cx| Find::new(entries, shelves, window, cx));
         cx.subscribe_in(&find, window, |this, _, done: &Done, window, cx| {

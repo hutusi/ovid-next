@@ -13,7 +13,7 @@ use gpui::{
     ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText,
     Subscription, Window, div, point, px, rgba,
 };
-use gpui_kit::component::input::{Enter, Escape, Input, InputEvent, InputState, MoveDown, MoveUp};
+use gpui_kit::component::input::{Enter, Escape, Input, InputState, MoveDown, MoveUp};
 use ovid_library::find::Query;
 use ovid_library::folder::Entry;
 use ovid_library::shelf::Shelf;
@@ -54,6 +54,8 @@ struct Row {
 
 pub struct Find {
     field: Entity<InputState>,
+    /// What is looked for.
+    typed: SharedString,
     entries: Vec<Arc<Entry>>,
     shelves: Vec<Shelf>,
     rows: Vec<Row>,
@@ -75,14 +77,17 @@ impl Find {
         let field = cx.new(|cx| InputState::new(window, cx).placeholder(t!("find.what")));
         field.update(cx, |field, cx| field.focus(window, cx));
         let mut this = Self {
-            // It says nothing of what an input method shows before it is text.
-            _typing: cx.subscribe(&field, |this, _, event, cx| {
-                if let InputEvent::Change = event {
+            _typing: cx.observe(&field, |this, field, cx| {
+                let field = field.read(cx);
+                // What an input method shows isn't text yet, and may never be.
+                if !field.is_composing() && field.value() != this.typed {
+                    this.typed = field.value();
                     this.picked = 0;
                     this.look(cx);
                 }
             }),
             field,
+            typed: SharedString::default(),
             entries,
             shelves,
             rows: vec![],
@@ -116,10 +121,9 @@ impl Find {
         }
     }
 
-    /// Work out what the words in the field lead to.
+    /// Work out what the words that were typed lead to.
     fn look(&mut self, cx: &mut Context<Self>) {
-        let typed = self.field.read(cx).value();
-        let typed = typed.trim();
+        let typed = self.typed.trim();
         self.rows.clear();
         self.scroll.scroll_to_item(self.picked);
         cx.notify();
