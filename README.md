@@ -7,7 +7,7 @@ place.
 
 This is a rewrite in Rust, on [GPUI](https://www.gpui.rs) and GPUI Kit. So far
 it has a page to write on, in Chinese and English, and a list of the pieces in
-your folder, by folder and by tag.
+your folder, by folder and by tag, with one field to find anything in it.
 
 ## Try it
 

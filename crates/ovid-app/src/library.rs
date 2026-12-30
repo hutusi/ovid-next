@@ -1,5 +1,6 @@
 //! The library: the pieces in the writer's folder, and one of them on its page.
 
+use crate::find::{Choice, Done, Find};
 use crate::piece::{PieceView, Saved};
 use crate::settings::{self, Settings};
 use crate::shelves::{self, Shelves};
@@ -59,6 +60,8 @@ pub struct LibraryView {
     open: Vec<Entity<PieceView>>,
     rows: Vec<Row>,
     list: ListState,
+    /// While it is open. The keys go to it then, and not to the page.
+    find: Option<Entity<Find>>,
     looking: bool,
     look_again: bool,
     /// What the window is called.
@@ -101,6 +104,7 @@ impl LibraryView {
             open,
             rows: vec![],
             list: ListState::new(0, ListAlignment::Top, px(300.)),
+            find: None,
             looking: false,
             look_again: false,
             name: SharedString::default(),
@@ -170,6 +174,10 @@ impl LibraryView {
         match self.shelves.has_chosen() {
             true => self.set_rows(cx),
             false => self.choose(Shelf::Everything, cx),
+        }
+        if let Some(find) = &self.find {
+            let (entries, shelves) = (self.entries.clone(), self.shelves.all());
+            find.update(cx, |find, cx| find.take_in(entries, shelves, cx));
         }
     }
 
@@ -281,9 +289,63 @@ impl LibraryView {
         self.focus(window, cx);
     }
 
-    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+    /// Have the keys go to the page.
+    pub fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.find = None;
+        cx.notify();
         let editor = self.shown.read(cx).editor().focus_handle(cx);
         window.focus(&editor, cx);
+    }
+
+    /// Whether an input method is in the middle of a word, wherever the keys go.
+    pub fn is_composing(&self, cx: &App) -> bool {
+        match &self.find {
+            Some(find) => find.read(cx).is_composing(cx),
+            None => self.shown.read(cx).editor().read(cx).is_composing(),
+        }
+    }
+
+    // Find.
+
+    /// Find, while it is open.
+    pub fn finding(&self) -> Option<&Entity<Find>> {
+        self.find.as_ref()
+    }
+
+    /// Open Find, or close it.
+    pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.find.is_some() {
+            return self.focus(window, cx);
+        }
+        let (entries, shelves) = (self.entries.clone(), self.shelves.all());
+        let find = cx.new(|cx| Find::new(entries, shelves, window, cx));
+        cx.subscribe_in(&find, window, |this, _, done: &Done, window, cx| {
+            this.focus(window, cx);
+            if let Done(Some(choice)) = done {
+                this.go_to(choice.clone(), window, cx);
+            }
+        })
+        .detach();
+        self.find = Some(find);
+        cx.notify();
+    }
+
+    fn go_to(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
+        match choice {
+            Choice::Piece(path, None) => open(path, cx),
+            Choice::Piece(path, Some(words)) => {
+                cx.defer(move |cx| windows::open_at(path, words, cx));
+            }
+            Choice::Shelf(shelf) => self.choose(shelf, cx),
+            Choice::Write(words) => {
+                self.show_new(window, cx);
+                let editor = self.shown.read(cx).editor().clone();
+                editor.update(cx, |e, cx| {
+                    e.replace_text_in_range(None, &words, window, cx);
+                });
+            }
+            Choice::Do(action) => window.dispatch_action(action.boxed_clone(), cx),
+        }
     }
 
     /// Have the next start show what is on the page now.
@@ -335,10 +397,7 @@ impl LibraryView {
             }
         };
         let name = match row {
-            Row::File(entry) if gist.title.is_empty() => {
-                let name = entry.path.file_stem().unwrap_or_default();
-                name.to_string_lossy().into_owned()
-            }
+            Row::File(entry) => entry.name().to_owned(),
             _ if gist.title.is_empty() => t!("page.untitled").into_owned(),
             _ => gist.title,
         };
@@ -356,12 +415,7 @@ impl LibraryView {
             })
             .on_click(cx.listener(move |this, _, window, cx| match &row {
                 Row::Open(piece) => this.show(piece.clone(), window, cx),
-                Row::File(entry) => {
-                    // It may have a window of its own, from before this was the
-                    // library's folder.
-                    let path = entry.path.clone();
-                    cx.defer(|cx| windows::open(path, cx).detach());
-                }
+                Row::File(entry) => open(entry.path.clone(), cx),
             }))
             .child(
                 div()
@@ -410,7 +464,13 @@ impl LibraryView {
         let heading = div()
             .truncate()
             .font_weight(FontWeight::SEMIBOLD)
-            .child(self.shelves.heading());
+            .child(shelves::name(self.shelves.chosen()));
+        let find = tool(
+            "open_find",
+            include_bytes!("../../../assets/images/find.svg"),
+            theme,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.find(window, cx)));
         let (left, beside, below) = match cx.global::<Settings>().shelves {
             true => {
                 let heading = heading.text_size(px(15.)).line_height(px(22.));
@@ -444,11 +504,17 @@ impl LibraryView {
                     .justify_between()
                     .gap(px(8.))
                     .child(beside)
-                    .child(new),
+                    .child(div().flex().child(find).child(new)),
             )
             .children(below)
             .child(rows.flex_1().min_h_0().pt(px(6.)).pb(px(12.)))
     }
+}
+
+/// Show a piece of the library. It may have a window of its own, from before this
+/// was the library's folder.
+fn open(path: PathBuf, cx: &mut App) {
+    cx.defer(|cx| windows::open(path, cx).detach());
 }
 
 /// Give a list new rows, and have it measure only those that differ.
@@ -496,7 +562,7 @@ fn piece(
 }
 
 /// The day of `time`, as short as it can be.
-fn day(time: SystemTime) -> String {
+pub(crate) fn day(time: SystemTime) -> String {
     let Ok(time) = Timestamp::try_from(time) else {
         return String::new();
     };
@@ -542,6 +608,7 @@ impl Render for LibraryView {
                     .child(page.size_full().rounded(CORNER).shadow(theme.raised(6.))),
                 false => page,
             })
+            .children(self.find.clone())
     }
 }
 

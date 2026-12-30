@@ -111,6 +111,27 @@ fn main() -> anyhow::Result<()> {
         report(&format!("composing at the {place}"), composing);
         report(&format!("a character at the {place}"), typing);
     }
+    // Words that are in every piece, in one, and in none.
+    for words in ["写", "4999号", "没有这句话"] {
+        let mut times = vec![];
+        for _ in 0..TIMES / 10 {
+            let field = cx.update_window(window.into(), |_, window, cx| {
+                library.update(cx, |view, cx| view.find(window, cx));
+                let find = library.read(cx).finding();
+                find.map(|find| find.read(cx).field().clone())
+            })?;
+            let field = field.context("Find isn’t open")?;
+            let key = Instant::now();
+            cx.update_window(window.into(), |_, window, cx| {
+                field.update(cx, |f, cx| f.replace_text_in_range(None, words, window, cx));
+            })?;
+            times.push(key.elapsed());
+            cx.update_window(window.into(), |_, window, cx| {
+                library.update(cx, |view, cx| view.find(window, cx));
+            })?;
+        }
+        report(&format!("finding {words}"), times);
+    }
     // Down from the start, and back before the end is reached.
     for (what, step) in [("scrolling", 60.), ("scrolling fast", 900.)] {
         let mut times = vec![];

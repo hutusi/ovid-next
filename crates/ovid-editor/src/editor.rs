@@ -317,9 +317,14 @@ impl Editor {
 
     /// Put the caret at `offset`, or as near as a caret can be.
     pub fn place_caret(&mut self, offset: usize, cx: &mut Context<Self>) {
+        self.select_range(offset..offset, cx);
+    }
+
+    /// Select `range`, or as near to it as a caret can be.
+    pub fn select_range(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
         self.end_composition(cx);
-        let at = self.buffer.grapheme_floor(offset);
-        self.select(at, at);
+        let at = |offset| self.buffer.grapheme_floor(offset);
+        self.select(at(range.start), at(range.end));
         self.touched(cx);
     }
 

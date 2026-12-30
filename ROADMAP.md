@@ -6,9 +6,9 @@ one can use. What is done is in the [changelog](CHANGELOG.md).
 ## Now: a place to write every day
 
 Ovid opens on a folder, with a list of its pieces beside the page, and its
-folders and tags beside that. What isn't saved survives a crash. Still to come:
+folders and tags beside that. ⌘P finds anything in it. What isn't saved survives
+a crash. Still to come:
 
-- Find
 - Moving a piece to another folder, renaming it, and the rest of its menu
 - Focus, with everything but the current paragraph dimmed
 - Find and replace, an insert menu, information about a piece

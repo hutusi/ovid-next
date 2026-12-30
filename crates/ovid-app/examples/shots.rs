@@ -4,7 +4,7 @@
 use anyhow::Context as _;
 use gpui::{
     AnyWindowHandle, AppContext as _, EntityInputHandler as _, Focusable as _, HeadlessAppContext,
-    px, size,
+    WindowHandle, px, size,
 };
 use ovid_app::library::LibraryView;
 use ovid_app::piece::PieceView;
@@ -62,6 +62,17 @@ fn main() -> anyhow::Result<()> {
             continue;
         }
         pictures.library(name, appearance, language, wide, shelf)?;
+    }
+    for (name, words, appearance, language, wide) in [
+        ("find", "写", Light, "en", 1280.),
+        ("find-dark", "ov", Dark, "zh-CN", 1280.),
+        ("find-recent", "", Light, "en", 1280.),
+        ("find-narrow", "write", Light, "en", 560.),
+    ] {
+        if !pictures.wants(name) {
+            continue;
+        }
+        pictures.find(name, words, appearance, language, wide)?;
     }
     for (name, appearance, language, wide) in [
         ("welcome", Light, "en", 1280.),
@@ -219,15 +230,48 @@ impl Pictures {
     ) -> anyhow::Result<()> {
         let mut cx = Self::start(appearance, language);
         cx.update(|cx| settings::change(cx, |s| s.shelves = shelf.is_some()));
-        let (folder, shown) = (self.library.clone(), self.library.join(OURS));
-        let journals = self.folder.join("nowhere");
-        let window = cx.open_window(size(px(wide), px(832.)), |window, cx| {
-            cx.new(|cx| LibraryView::new(folder, Some(shown), vec![], journals, window, cx))
-        })?;
-        cx.run_until_parked();
+        let window = self.open_library(wide, &mut cx)?;
         if let Some(shelf) = shelf {
             window.update(&mut cx, |view, _, cx| view.choose(shelf, cx))?;
         }
+        self.save(name, window.into(), &mut cx)
+    }
+
+    fn open_library(
+        &self,
+        wide: f32,
+        cx: &mut HeadlessAppContext,
+    ) -> anyhow::Result<WindowHandle<LibraryView>> {
+        let (folder, shown) = (self.library.clone(), self.library.join(OURS));
+        let journals = self.folder.join("nowhere");
+        let window = cx.open_window(size(px(wide), px(832.)), |window, cx| {
+            window.activate_window();
+            cx.new(|cx| LibraryView::new(folder, Some(shown), vec![], journals, window, cx))
+        })?;
+        cx.run_until_parked();
+        Ok(window)
+    }
+
+    fn find(
+        &self,
+        name: &str,
+        words: &str,
+        appearance: Appearance,
+        language: &str,
+        wide: f32,
+    ) -> anyhow::Result<()> {
+        let mut cx = Self::start(appearance, language);
+        cx.update(ovid_app::bind_keys);
+        let window = self.open_library(wide, &mut cx)?;
+        window.update(&mut cx, |view, window, cx| {
+            view.find(window, cx);
+            let field = view.finding().map(|find| find.read(cx).field().clone());
+            if let Some(field) = field {
+                field.update(cx, |f, cx| {
+                    f.replace_text_in_range(None, words, window, cx);
+                });
+            }
+        })?;
         self.save(name, window.into(), &mut cx)
     }
 

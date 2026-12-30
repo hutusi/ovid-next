@@ -1,5 +1,6 @@
 //! Ovid's windows, menus and preferences.
 
+pub mod find;
 pub mod fonts;
 pub mod library;
 pub mod piece;
@@ -17,7 +18,7 @@ use std::path::PathBuf;
 
 rust_i18n::i18n!("../../locales", fallback = "en");
 
-gpui::actions!(ovid, [Quit, New, Open, ChooseFolder]);
+gpui::actions!(ovid, [Quit, New, Open, Find, ChooseFolder]);
 
 /// Have the interface in one of the languages in `locales`.
 pub fn speak(language: &str) {
@@ -39,17 +40,7 @@ pub fn run() {
             choose_language();
             gpui_kit::init(cx);
             fonts::load(cx);
-            cx.bind_keys(ovid_editor::key_bindings());
-            cx.bind_keys([
-                KeyBinding::new("cmd-q", Quit, None),
-                KeyBinding::new("cmd-n", New, None),
-                KeyBinding::new("cmd-o", Open, None),
-                KeyBinding::new("cmd-s", piece::Save, None),
-                KeyBinding::new("ctrl-cmd-s", settings::FoldersAndTags, None),
-                KeyBinding::new("cmd-=", settings::Bigger, None),
-                KeyBinding::new("cmd-+", settings::Bigger, None),
-                KeyBinding::new("cmd--", settings::Smaller, None),
-            ]);
+            bind_keys(cx);
             cx.set_global(Settings::read(support().join("settings.json")));
             settings::handle_changes(cx);
             windows::handle_quitting(cx);
@@ -67,6 +58,22 @@ pub fn run() {
             windows::start(support().join("Unsaved"), file, cx);
             cx.activate(true);
         });
+}
+
+/// The keys of the page, and those that work everywhere.
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys(ovid_editor::key_bindings());
+    cx.bind_keys([
+        KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("cmd-n", New, None),
+        KeyBinding::new("cmd-o", Open, None),
+        KeyBinding::new("cmd-p", Find, None),
+        KeyBinding::new("cmd-s", piece::Save, None),
+        KeyBinding::new("ctrl-cmd-s", settings::FoldersAndTags, None),
+        KeyBinding::new("cmd-=", settings::Bigger, None),
+        KeyBinding::new("cmd-+", settings::Bigger, None),
+        KeyBinding::new("cmd--", settings::Smaller, None),
+    ]);
 }
 
 /// Where Ovid keeps what isn't writing: its settings and the journals.
@@ -103,6 +110,8 @@ fn set_menus(cx: &App) {
                 MenuItem::os_action(t!("menu.copy"), Copy, OsAction::Copy),
                 MenuItem::os_action(t!("menu.paste"), Paste, OsAction::Paste),
                 MenuItem::os_action(t!("menu.select_all"), SelectAll, OsAction::SelectAll),
+                MenuItem::separator(),
+                MenuItem::action(t!("menu.find"), Find),
             ],
         ),
         menu(

@@ -1,0 +1,201 @@
+//! Find, over the library's window.
+
+use super::library::{folder_with, is_listed, library, page_and_name, shown};
+use super::*;
+use gpui_kit::component::input::InputState;
+use ovid_app::library::LibraryView;
+use ovid_app::settings::{self, Settings};
+use ovid_app::theme::Appearance;
+use ovid_app::{Find, New, windows};
+
+type Library<'a> = (Entity<LibraryView>, &'a mut VisualTestContext);
+
+/// The library in `folder`, with Find open.
+fn find<'a>(folder: &TempDir, cx: &'a mut TestAppContext) -> Library<'a> {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        settings::handle_changes(cx);
+        windows::handle_commands(cx);
+    });
+    let (view, cx) = library(folder, cx);
+    cx.dispatch_action(Find);
+    assert!(is_open(cx));
+    (view, cx)
+}
+
+fn is_open(cx: &mut VisualTestContext) -> bool {
+    is_listed("find", cx)
+}
+
+fn field(view: &Entity<LibraryView>, cx: &mut VisualTestContext) -> Entity<InputState> {
+    view.read_with(cx, |v, cx| v.finding().unwrap().read(cx).field().clone())
+}
+
+/// What is selected on the page.
+fn selected(view: &Entity<LibraryView>, cx: &mut VisualTestContext) -> String {
+    let editor = shown(view, cx).read_with(cx, |v, _| v.editor().clone());
+    editor.read_with(cx, |e, _| e.text().get(e.selection()).unwrap().to_owned())
+}
+
+#[gpui::test]
+fn a_piece_is_found_by_its_name(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "# 甲"), ("b.md", "# 乙"), ("c.md", "# 甲乙")]);
+    let (view, cx) = find(&folder, cx);
+    // Before anything is typed, the latest are there.
+    assert!(is_listed("found 甲", cx) && is_listed("found 乙", cx));
+    // Typing picks the first one again.
+    cx.simulate_keystrokes("down");
+    cx.simulate_input("乙");
+    assert!(!is_listed("found 甲", cx) && is_listed("found 甲乙", cx));
+    cx.simulate_keystrokes("enter");
+    assert_eq!(page_and_name(&view, cx).0, "# 乙");
+    assert!(!is_open(cx));
+    // The keys go to the page again.
+    cx.simulate_input("好");
+    assert_eq!(page_and_name(&view, cx).0, "好# 乙");
+    cx.dispatch_action(Find);
+    cx.simulate_input("乙");
+    cx.simulate_keystrokes("down down up enter");
+    assert_eq!(page_and_name(&view, cx).0, "# 甲乙");
+}
+
+#[gpui::test]
+fn words_are_found_and_selected(cx: &mut TestAppContext) {
+    let text = "\u{feff}# 甲\n\n先写下来。\n\n以后再**整理**，不着急。\n";
+    let folder = folder_with(&[("a.md", text), ("b.md", "# 乙")]);
+    let (view, cx) = find(&folder, cx);
+    cx.simulate_input("整理");
+    press("found 以后再整理，不着急。", cx);
+    assert_eq!(page_and_name(&view, cx).1, "a");
+    assert_eq!(selected(&view, cx), "整理");
+    // Also on the page that is shown already, and with nothing changed.
+    cx.dispatch_action(Find);
+    cx.simulate_input("写下");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(selected(&view, cx), "写下");
+    wait(cx);
+    assert_eq!(on_disk(&folder.path().join("a.md")), text);
+}
+
+#[gpui::test]
+fn a_folder_or_a_tag_is_found(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲"), ("文章/b.md", "乙\n\n#编程/AI")]);
+    let (_, cx) = find(&folder, cx);
+    cx.simulate_input("ai");
+    press("found #编程 / AI", cx);
+    assert!(is_listed("乙", cx) && !is_listed("甲", cx));
+    cx.dispatch_action(Find);
+    cx.simulate_input("文章");
+    assert!(is_listed("found 文章", cx));
+}
+
+#[gpui::test]
+fn what_is_not_found_can_be_written(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let (view, cx) = find(&folder, cx);
+    cx.simulate_input("雨天");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(page_and_name(&view, cx).0, "雨天");
+    wait(cx);
+    assert_eq!(on_disk(&folder.path().join("雨天.md")), "雨天");
+}
+
+#[gpui::test]
+fn a_command_is_found(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let (view, cx) = find(&folder, cx);
+    cx.simulate_input("dark");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let look = cx.update(|_, cx| cx.global::<Settings>().appearance);
+    assert_eq!(look, Appearance::Dark);
+    write_at(&shown(&view, cx), 0, "乙", cx);
+    cx.dispatch_action(Find);
+    cx.simulate_input("new piece");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(page_and_name(&view, cx).0, "");
+}
+
+#[gpui::test]
+fn find_can_be_left(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let (view, cx) = find(&folder, cx);
+    cx.simulate_input("甲");
+    cx.simulate_keystrokes("escape");
+    assert!(!is_open(cx));
+    cx.dispatch_action(Find);
+    assert!(is_open(cx));
+    cx.dispatch_action(Find);
+    assert!(!is_open(cx));
+    cx.dispatch_action(Find);
+    assert!(is_open(cx));
+    cx.simulate_click(
+        gpui::point(gpui::px(9.), gpui::px(300.)),
+        Default::default(),
+    );
+    assert!(!is_open(cx));
+    cx.simulate_input("乙");
+    assert_eq!(page_and_name(&view, cx).0, "乙");
+}
+
+/// The letters of an unfinished word are looked for by nobody, and no key does
+/// anything with them.
+#[gpui::test]
+fn find_waits_for_the_word(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "# jia"), ("b.md", "# 甲")]);
+    let (view, cx) = find(&folder, cx);
+    let field = field(&view, cx);
+    field.update_in(cx, |f, window, cx| {
+        f.replace_and_mark_text_in_range(None, "jia", None, window, cx);
+    });
+    assert!(is_listed("found 甲", cx) && is_listed("found jia", cx));
+    for key in ["enter", "down", "escape"] {
+        cx.simulate_keystrokes(key);
+    }
+    cx.dispatch_action(New);
+    cx.dispatch_action(Find);
+    assert!(is_open(cx));
+    field.update_in(cx, |f, window, cx| {
+        f.replace_text_in_range(None, "甲", window, cx);
+    });
+    assert!(!is_listed("found jia", cx));
+    cx.simulate_keystrokes("enter");
+    assert_eq!(page_and_name(&view, cx).0, "# 甲");
+}
+
+/// The list changes under the writer's hands, such as when their last words are
+/// saved. What they have picked stays so.
+#[gpui::test]
+fn another_look_leaves_the_pick(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "写作"), ("b.md", "再写作")]);
+    let (view, cx) = find(&folder, cx);
+    cx.simulate_input("写作");
+    cx.simulate_keystrokes("down");
+    view.update(cx, |v, cx| v.look(cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    assert_eq!(page_and_name(&view, cx).1, "b");
+    cx.dispatch_action(Find);
+    cx.simulate_input("写作");
+    cx.simulate_keystrokes("down");
+    fs::remove_file(folder.path().join("b.md")).unwrap();
+    view.update(cx, |v, cx| v.look(cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    assert_eq!(page_and_name(&view, cx).1, "a");
+}
+
+/// Right after the start, the folder has not been looked at yet.
+#[gpui::test]
+fn find_shows_what_is_there_once_it_is_known(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    cx.update(gpui_kit::init);
+    let nowhere = PathBuf::from("/nowhere");
+    let path = folder.path().to_owned();
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let mut view = LibraryView::new(path, None, vec![], nowhere, window, cx);
+        view.find(window, cx);
+        view
+    });
+    assert!(is_listed("found 甲", cx));
+}

@@ -47,18 +47,18 @@ fn enter(
     (view.unwrap(), cx)
 }
 
-fn shown(view: &Entity<LibraryView>, cx: &mut VisualTestContext) -> Entity<PieceView> {
+pub fn shown(view: &Entity<LibraryView>, cx: &mut VisualTestContext) -> Entity<PieceView> {
     view.read_with(cx, |v, _| v.shown().clone())
 }
 
 /// What the page says, and what the window is called.
-fn page_and_name(view: &Entity<LibraryView>, cx: &mut VisualTestContext) -> (String, String) {
+pub fn page_and_name(view: &Entity<LibraryView>, cx: &mut VisualTestContext) -> (String, String) {
     cx.run_until_parked();
     let piece = shown(view, cx);
     (page(&piece, cx), cx.window_title().unwrap_or_default())
 }
 
-fn is_listed(name: &'static str, cx: &mut VisualTestContext) -> bool {
+pub fn is_listed(name: &'static str, cx: &mut VisualTestContext) -> bool {
     cx.run_until_parked();
     cx.debug_bounds(name).is_some()
 }

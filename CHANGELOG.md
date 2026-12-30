@@ -16,6 +16,10 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
   top or ⌃⌘S. Choosing one shows only what is in it, or below it. Tags are those
   in the text, such as `#写作` or `#编程/AI`, and those in a post's front matter.
   A new piece goes into the folder that is chosen.
+- **Find**, with ⌘P or the button above the list: a piece by its name, any line by
+  the words in it, a folder or a tag, or something Ovid can do. Several words can
+  be in any order. Choosing a line selects the words on its page. If nothing has
+  them, a new piece can begin with them.
 - **New pieces need no name**: ⌘N gives an empty page. Its file is named after
   the first line as soon as there are words, and the name follows that line until
   the piece is closed. Files that were there before keep their names.

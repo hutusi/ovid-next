@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod any_order;
+mod find;
 mod library;
 mod many_pieces;
 

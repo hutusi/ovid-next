@@ -5,8 +5,10 @@ use gpui::{
     App, BoxShadow, Div, FontFallbacks, Hsla, InteractiveElement as _, MouseButton, Pixels, Point,
     Styled as _, Window, WindowAppearance, black, div, font, point, px, rgb, rgba,
 };
+use gpui_kit::component::input::CursorBlink;
 use ovid_editor::Colors;
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Theme {
@@ -121,6 +123,18 @@ impl Theme {
             .font(ui)
             .text_size(px(13.))
             .line_height(px(20.))
+    }
+
+    /// Have GPUI Kit's text fields look like Ovid's page, whose caret also stops
+    /// blinking after a while.
+    pub fn lend_to_kit(&self, cx: &mut App) {
+        gpui_kit::component::Theme::update(cx, |kit| {
+            kit.foreground = self.ink;
+            kit.muted_foreground = self.faint;
+            kit.caret = self.page.link;
+            kit.selection = self.page.selection;
+            kit.cursor_blink = CursorBlink::default().with_idle_timeout(Duration::from_secs(20));
+        });
     }
 
     /// A line around something, and a shadow this deep below it.

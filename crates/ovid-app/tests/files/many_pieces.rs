@@ -5,7 +5,7 @@ use super::library::{folder_with, library};
 use super::*;
 use gpui::Action;
 use ovid_app::library::LibraryView;
-use ovid_app::{New, windows};
+use ovid_app::{Find, New, windows};
 use ovid_library::folder::look;
 use ovid_library::shelf::Shelf;
 use proptest::prelude::*;
@@ -19,6 +19,9 @@ enum Step {
     Choose(usize),
     /// Show one of the files there are.
     Open(usize),
+    /// Go to the first thing that Find finds, or begin a piece with the word if
+    /// there is none.
+    Find(Option<char>),
     /// Every word is a character that only this step has.
     Type,
     Compose,
@@ -39,6 +42,7 @@ fn step() -> impl Strategy<Value = Step> {
         2 => Just(Step::New),
         2 => (0usize..3).prop_map(Step::Choose),
         5 => (0usize..4).prop_map(Step::Open),
+        3 => prop::option::of(prop::sample::select(vec!['甲', '乙'])).prop_map(Step::Find),
         6 => Just(Step::Type),
         2 => Just(Step::Compose),
         1 => Just(Step::Accept),
@@ -60,6 +64,8 @@ struct Model {
     /// The words that somebody has written, here or in another app, and hasn't
     /// taken back or replaced.
     words: HashSet<char>,
+    /// Those that Find didn't find, so that a new piece began with them.
+    begun: HashSet<char>,
     /// What the input method shows, and nobody has made text yet.
     unfinished: Option<char>,
 }
@@ -112,6 +118,27 @@ impl Model {
         closes
     }
 
+    fn find(&mut self, word: char) {
+        // Two new pieces that begin the same can want the same name.
+        if self.begun.contains(&word) {
+            return;
+        }
+        // It doesn't open in the middle of a word.
+        let composing = self.view.read_with(&self.cx, LibraryView::is_composing);
+        self.cx.dispatch_action(Find);
+        let is_open = self.view.read_with(&self.cx, |v, _| v.finding().is_some());
+        assert_eq!(is_open, !composing);
+        if is_open {
+            self.cx.simulate_input(&word.to_string());
+            self.cx.simulate_keystrokes("enter");
+            let is_new = |v: &PieceView, _: &gpui::App| v.path().is_none();
+            if self.shown().read_with(&self.cx, is_new) {
+                self.words.insert(word);
+                self.begun.insert(word);
+            }
+        }
+    }
+
     /// Answer the question on the page, if there is one, so that it is kept.
     fn answer(&mut self) {
         self.cx.run_until_parked();
@@ -159,6 +186,7 @@ fn no_words_are_lost_between_pieces() {
 fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
     let folder = folder_with(&[("a.md", "甲"), ("文章/b.md", "乙 #写作")]);
     let mut single = TestAppContext::single();
+    single.update(gpui_kit::init);
     single.update(windows::handle_commands);
     let (view, cx) = library(&folder, &mut single);
     let mut model = Model {
@@ -166,6 +194,7 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
         view,
         cx: cx.clone(),
         words: HashSet::from(['甲', '乙']),
+        begun: HashSet::new(),
         unfinished: None,
     };
     for (n, step) in steps.into_iter().enumerate() {
@@ -193,6 +222,7 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
                 let open = |cx: &mut gpui::App| windows::open(path, cx).detach();
                 model.cx.update(|_, cx| cx.defer(open));
             }
+            Step::Find(old) => model.find(old.unwrap_or(word)),
             Step::Type => {
                 commit(&model.shown(), &word.to_string(), &mut model.cx);
                 model.words.insert(word);

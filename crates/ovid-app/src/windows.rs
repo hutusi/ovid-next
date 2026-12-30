@@ -5,7 +5,7 @@ use crate::piece::PieceView;
 use crate::settings::{self, Settings};
 use crate::theme::MAC_BUTTONS_AT;
 use crate::welcome::WelcomeView;
-use crate::{ChooseFolder, New, Open, Quit};
+use crate::{ChooseFolder, Find, New, Open, Quit};
 use gpui::{
     AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Entity, Focusable as _, Global,
     PathPromptOptions, Render, Task, TitlebarOptions, Window, WindowBounds, WindowOptions, px,
@@ -14,6 +14,7 @@ use gpui::{
 use ovid_library::folder::inside;
 use ovid_library::name::is_same;
 use ovid_text::journal::{self, Hold, Journal, Unsaved};
+use std::ops::Range;
 use std::path::PathBuf;
 
 /// Where the journals are.
@@ -46,6 +47,14 @@ impl Root {
             Self::Library(view) => Some(view.read(cx).shown().clone()),
             Self::Piece(view) => Some(view.clone()),
             Self::Welcome => None,
+        }
+    }
+
+    fn is_composing(&self, cx: &App) -> bool {
+        match self {
+            Self::Library(view) => view.read(cx).is_composing(cx),
+            Self::Piece(view) => view.read(cx).editor().read(cx).is_composing(),
+            Self::Welcome => false,
         }
     }
 
@@ -154,6 +163,49 @@ pub fn open(file: PathBuf, cx: &mut App) -> Task<()> {
     }
     let journal = Journal::new(&cx.global::<Journals>().folder);
     open_piece(Some(file), journal, None, cx)
+}
+
+/// Show `file`, which is in the library, and select what is at `words`.
+pub fn open_at(file: PathBuf, words: Range<usize>, cx: &mut App) {
+    open(file.clone(), cx).detach();
+    let mut pages = windows(cx)
+        .into_iter()
+        .filter_map(|(_, root)| root.page(cx));
+    let is_it = |page: &Entity<PieceView>| page.read(cx).path().is_some_and(|p| is_same(p, &file));
+    if let Some(page) = pages.find(is_it) {
+        let editor = page.read(cx).editor().clone();
+        editor.update(cx, |editor, cx| editor.select_range(words, cx));
+    }
+}
+
+/// Open Find in the library, or close it.
+fn find(cx: &mut App) {
+    if find_in_library(cx) {
+        return;
+    }
+    let Some(folder) = folder(cx) else {
+        return open_new(cx);
+    };
+    let opened = open_library(folder, None, vec![], cx);
+    cx.spawn(async move |cx| {
+        opened.await;
+        cx.update(find_in_library);
+    })
+    .detach();
+}
+
+/// False if the library has no window.
+fn find_in_library(cx: &mut App) -> bool {
+    for (window, root) in windows(cx) {
+        if let Root::Library(view) = root {
+            let _ = window.update(cx, |_, window, cx| {
+                window.activate_window();
+                view.update(cx, |view, cx| view.find(window, cx));
+            });
+            return true;
+        }
+    }
+    false
 }
 
 /// Show an empty page in the library.
@@ -328,6 +380,7 @@ fn open_window<V: Render>(
 pub fn handle_commands(cx: &mut App) {
     cx.on_action(|_: &New, cx| command(open_new, cx));
     cx.on_action(|_: &Open, cx| command(ask_and_open, cx));
+    cx.on_action(|_: &Find, cx| command(find, cx));
     cx.on_action(|_: &ChooseFolder, cx| command(choose_folder, cx));
 }
 
@@ -339,10 +392,8 @@ fn command(run: fn(&mut App), cx: &mut App) {
     cx.defer(move |cx| {
         let front = cx.active_window();
         let composing = front.and_then(|window| {
-            let page = window
-                .update(cx, |view, _, cx| Root::of(view).page(cx))
-                .ok()??;
-            Some(page.read(cx).editor().read(cx).is_composing())
+            let composing = window.update(cx, |view, _, cx| Root::of(view).is_composing(cx));
+            composing.ok()
         });
         if composing != Some(true) {
             run(cx);

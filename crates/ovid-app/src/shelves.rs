@@ -45,6 +45,17 @@ struct Group {
     is_shut: bool,
 }
 
+/// What a shelf is called where the ones above it aren't shown.
+pub fn name(shelf: &Shelf) -> String {
+    let parts = shelf.path().iter().map(|part| part.to_string_lossy());
+    let path = parts.collect::<Vec<_>>().join(" / ");
+    match shelf {
+        Shelf::Everything => t!("library.everything").into_owned(),
+        Shelf::Folder(_) => path,
+        Shelf::Tag(_) => format!("#{path}"),
+    }
+}
+
 #[derive(PartialEq)]
 enum Row {
     Group(usize),
@@ -108,15 +119,10 @@ impl Shelves {
         change_rows(&self.list, &mut self.rows, rows);
     }
 
-    /// What the list is called while it shows the chosen one.
-    pub fn heading(&self) -> String {
-        let parts = self.chosen.path().iter().map(|part| part.to_string_lossy());
-        let path = parts.collect::<Vec<_>>().join(" / ");
-        match self.chosen {
-            Shelf::Everything => t!("library.everything").into_owned(),
-            Shelf::Folder(_) => path,
-            Shelf::Tag(_) => format!("#{path}"),
-        }
+    /// All the folders, then all the tags.
+    pub fn all(&self) -> Vec<Shelf> {
+        let all = self.groups.iter().flat_map(|group| &group.shelves);
+        all.cloned().collect()
     }
 
     // How it looks.

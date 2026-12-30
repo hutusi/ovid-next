@@ -11,6 +11,7 @@ menu:
   copy: Copy
   paste: Paste
   select_all: Select All
+  find: Find or Do Anything…
   view: View
   shelves: Folders and Tags
   match_mac: Match the Mac
@@ -31,6 +32,18 @@ library:
   today: Today
   day: "%b %-d"
   day_of_year: "%b %-d, %Y"
+find:
+  what: Find a piece, search the words, or type a command
+  recent: Recent
+  pieces: Pieces
+  lines: In the words
+  shelves: Folders and tags
+  folder: Folder
+  tag: Tag
+  do: Do
+  light: Switch to light
+  dark: Switch to dark
+  write: "New piece “%{words}”"
 welcome:
   where: Where should your writing live?
   files: Ovid keeps every piece as a plain Markdown file on your Mac. You can open the files in any other app, and move them whenever you like.

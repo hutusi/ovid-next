@@ -60,7 +60,8 @@ things the app doesn't use yet: `alerts`, `format` and `outline`.
 - **Version**: a hash of what a file held when Ovid last read or wrote it.
 - **Journal**: a file with the words of one open piece that aren't saved.
 - **Library**: the pieces in the writer's folder, and the window that shows them.
-- **Entry**: a piece as the list shows it: its title, a few words and the day.
+- **Entry**: a piece as the library knows it: its text as of the last look, and
+  the title, a few words and the day for the list.
 - **Shelf**: what the list can be narrowed down to: a folder or a tag, with what
   is below it, or everything.
 
@@ -96,6 +97,12 @@ has pieces in it, or nothing at all. `tags::of` finds the tags of a piece by the
 rule that the page colours them by. `shelves.rs` shows the shelves, and
 `LibraryView::choose` narrows the list down to one. A piece without a file is on
 all of them.
+
+**Find** (`find.rs` in both `ovid-library` and `ovid-app`) looks through the text
+of every entry on each key press, without a pause or a task in the background:
+the text is there from the last look, and 60 MB of it take 10 ms at most. So
+Enter always means the row one sees. The field is GPUI Kit's. It says nothing of
+a word that is being composed, and until that is done no key does anything else.
 
 The library shows one piece, a `PieceView`, and keeps those that were edited:
 they may have unsaved words, and undo still works when the writer comes back.
@@ -154,6 +161,7 @@ once: each holds a lock, and only one that is alone takes what it finds.
 | In each file, and `ovid-editor/src/tests.rs` | The parts by themselves; the editor with real key presses and a simulated input method |
 | `ovid-app/tests/files/main.rs` | A piece and its file: saving, conflicts, closing |
 | `ovid-app/tests/files/library.rs` | The library, and which window a file is shown in |
+| `ovid-app/tests/files/find.rs` | Find, and what each thing it finds leads to |
 | `ovid-app/tests/files/any_order.rs` | All of that in random order, with saves left halfway and Ovid ending at any moment |
 | `ovid-app/tests/files/many_pieces.rs` | The same between several pieces in the library |
 
