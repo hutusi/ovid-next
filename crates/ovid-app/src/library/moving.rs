@@ -85,7 +85,7 @@ impl LibraryView {
             .separator()
             .item(item("rename", Self::ask_name))
             .item(item("finder", |view, row, _, window, cx| {
-                if let Some(file) = view.file_of(row, window, cx) {
+                if let Some((file, _)) = view.file_of(row, window, cx) {
                     cx.reveal_path(&file);
                 }
             }))
@@ -150,7 +150,7 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(file) = self.file_of(row, window, cx) else {
+        let Some((file, _)) = self.file_of(row, window, cx) else {
             return;
         };
         let title = row.name(cx);
@@ -183,7 +183,7 @@ impl LibraryView {
     }
 
     fn trash(&mut self, row: &Row, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(file) = self.file_of(row, window, cx) else {
+        let Some((file, piece)) = self.file_of(row, window, cx) else {
             return;
         };
         let name = row.name(cx);
@@ -191,7 +191,6 @@ impl LibraryView {
             Ok(now) => now,
             Err(e) => return self.say_failed(&name, &e, cx),
         };
-        let piece = self.open_at(&file, cx);
         let shown = piece.clone().filter(|piece| *piece == self.shown);
         if shown.is_some() {
             let new = self.new_piece(window, cx);
@@ -208,25 +207,26 @@ impl LibraryView {
         self.say(says.into_owned(), Some(undo), cx);
     }
 
-    /// The file of a row, with everything in it. None if there is none, or if the
-    /// writer has to say something about it first.
+    /// The file of a row, with everything in it, and the piece if that is open. None
+    /// if there is no file, or if the writer has to say something about it first.
     fn file_of(
         &mut self,
         row: &Row,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<PathBuf> {
+    ) -> Option<(PathBuf, Option<Entity<PieceView>>)> {
         let piece = match row {
             Row::Open(piece) => piece.clone(),
             Row::File(entry) => match self.open_at(&entry.path, cx) {
                 Some(piece) => piece,
-                None => return Some(entry.path.clone()),
+                None => return Some((entry.path.clone(), None)),
             },
         };
         if !self.save_piece(&piece, window, cx) {
             return None;
         }
-        piece.read(cx).path().map(Path::to_owned)
+        let file = piece.read(cx).path()?.to_owned();
+        Some((file, Some(piece)))
     }
 
     /// Save a piece before going on. If that needs the writer, show it, and say no.

@@ -258,6 +258,26 @@ fn only_a_file_goes_to_the_trash(cx: &mut TestAppContext) {
     assert_eq!(on_disk(&folder.path().join("a.md")), "我甲");
 }
 
+/// The first save of a new piece can fail, and then its name is still free.
+#[gpui::test]
+fn only_the_piece_that_is_meant_goes_to_the_trash(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("b.md", "乙")]);
+    let new = folder.path().join("新.md");
+    let (_view, cx) = start(&folder, cx);
+    allow(folder.path(), false);
+    cx.simulate_input("新");
+    wait(cx);
+    allow(folder.path(), true);
+    press("乙", cx);
+    cx.simulate_keystrokes("f2");
+    answer("新", cx);
+    assert_eq!(on_disk(&new), "乙");
+    cx.dispatch_action(MoveToTrash);
+    assert_eq!(on_disk(&folder.path().join(TRASH).join("新.md")), "乙");
+    assert!(cx.simulate_close());
+    assert_eq!(on_disk(&new), "新");
+}
+
 /// The panel and an input method both use Return and Escape.
 #[gpui::test]
 fn the_panel_waits_for_the_end_of_a_word(cx: &mut TestAppContext) {
