@@ -8,7 +8,7 @@ pub mod theme;
 pub mod welcome;
 pub mod windows;
 
-use gpui::{App, KeyBinding, Menu, MenuItem, PathPromptOptions};
+use gpui::{App, KeyBinding, Menu, MenuItem};
 use library::LibraryView;
 use rust_i18n::t;
 use settings::Settings;
@@ -51,9 +51,7 @@ pub fn run() {
             cx.set_global(Settings::read(support().join("settings.json")));
             settings::handle_changes(cx);
             windows::handle_quitting(cx);
-            cx.on_action(|_: &New, cx| windows::open_new(cx));
-            cx.on_action(|_: &Open, cx| ask_and_open(cx));
-            cx.on_action(|_: &ChooseFolder, cx| windows::choose_folder(cx));
+            windows::handle_commands(cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
@@ -73,25 +71,6 @@ pub fn run() {
 fn support() -> PathBuf {
     let home = std::env::home_dir().unwrap_or_default();
     home.join("Library/Application Support/Ovid")
-}
-
-fn ask_and_open(cx: &mut App) {
-    let chosen = cx.prompt_for_paths(PathPromptOptions {
-        files: true,
-        directories: false,
-        multiple: true,
-        prompt: None,
-    });
-    cx.spawn(async move |cx| {
-        if let Ok(Ok(Some(paths))) = chosen.await {
-            cx.update(|cx| {
-                for path in paths {
-                    windows::open(path, cx);
-                }
-            });
-        }
-    })
-    .detach();
 }
 
 fn set_menus(cx: &App) {

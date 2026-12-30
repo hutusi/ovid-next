@@ -39,7 +39,10 @@ fn enter(
     window: AnyWindowHandle,
     cx: &mut TestAppContext,
 ) -> (Entity<LibraryView>, &mut VisualTestContext) {
-    let view = window.update(cx, |view, _, _| view.downcast().unwrap());
+    let view = window.update(cx, |view, window, _| {
+        window.activate_window();
+        view.downcast().unwrap()
+    });
     let cx = VisualTestContext::from_window(window, cx).into_mut();
     (view.unwrap(), cx)
 }
@@ -129,6 +132,23 @@ fn a_new_piece_joins_the_list(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(empty.upgrade().is_none());
     assert_eq!(files(&folder), ["a.md", "新的一篇.md"]);
+}
+
+#[gpui::test]
+fn a_new_piece_waits_for_the_word_to_end(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    cx.update(windows::handle_commands);
+    let (view, cx) = library(&folder, cx);
+    press("甲", cx);
+    compose(&shown(&view, cx), "ni", cx);
+    cx.dispatch_action(ovid_app::New);
+    wait(cx);
+    assert_eq!(page_and_name(&view, cx).0, "ni甲");
+    commit(&shown(&view, cx), "你", cx);
+    cx.dispatch_action(ovid_app::New);
+    wait(cx);
+    assert_eq!(page_and_name(&view, cx).0, "");
+    assert_eq!(on_disk(&folder.path().join("a.md")), "你甲");
 }
 
 #[gpui::test]

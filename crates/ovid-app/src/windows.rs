@@ -1,11 +1,11 @@
 //! The windows there are: the library, single files, and the first one ever.
 
-use crate::Quit;
 use crate::library::LibraryView;
 use crate::piece::PieceView;
 use crate::settings::{self, Settings};
 use crate::theme::MAC_BUTTONS_AT;
 use crate::welcome::WelcomeView;
+use crate::{ChooseFolder, New, Open, Quit};
 use gpui::{
     AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Entity, Focusable as _, Global,
     PathPromptOptions, Render, Task, TitlebarOptions, Window, WindowBounds, WindowOptions, px,
@@ -37,6 +37,15 @@ impl Root {
         match view.downcast() {
             Ok(library) => Self::Library(library),
             Err(view) => view.downcast().map_or(Self::Welcome, Self::Piece),
+        }
+    }
+
+    /// The piece that is on the page.
+    fn page(&self, cx: &App) -> Option<Entity<PieceView>> {
+        match self {
+            Self::Library(view) => Some(view.read(cx).shown().clone()),
+            Self::Piece(view) => Some(view.clone()),
+            Self::Welcome => None,
         }
     }
 
@@ -152,14 +161,33 @@ pub fn open(file: PathBuf, cx: &mut App) {
 }
 
 /// Show an empty page in the library.
-pub fn open_new(cx: &mut App) {
-    cx.defer(|cx| match folder(cx) {
+fn open_new(cx: &mut App) {
+    match folder(cx) {
         Some(folder) => in_library(folder, None, cx),
         None => {
             let missing = cx.global::<Settings>().folder.clone();
             open_welcome(missing, cx).detach();
         }
+    }
+}
+
+fn ask_and_open(cx: &mut App) {
+    let chosen = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: true,
+        prompt: None,
     });
+    cx.spawn(async move |cx| {
+        if let Ok(Ok(Some(paths))) = chosen.await {
+            cx.update(|cx| {
+                for path in paths {
+                    open(path, cx);
+                }
+            });
+        }
+    })
+    .detach();
 }
 
 /// Show `file`, or else an empty page, in the library.
@@ -300,6 +328,31 @@ fn open_window<V: Render>(
             eprintln!("ovid: couldn’t open a window: {e}");
         }
     })
+}
+
+/// What the menu can do whichever window is in front.
+pub fn handle_commands(cx: &mut App) {
+    cx.on_action(|_: &New, cx| command(open_new, cx));
+    cx.on_action(|_: &Open, cx| command(ask_and_open, cx));
+    cx.on_action(|_: &ChooseFolder, cx| command(choose_folder, cx));
+}
+
+/// Like the editor's own commands, these do nothing in the middle of a word:
+/// it would become text on the page that is left.
+fn command(run: fn(&mut App), cx: &mut App) {
+    // As in `open`.
+    cx.defer(move |cx| {
+        let front = cx.active_window();
+        let composing = front.and_then(|window| {
+            let page = window
+                .update(cx, |view, _, cx| Root::of(view).page(cx))
+                .ok()??;
+            Some(page.read(cx).editor().read(cx).is_composing())
+        });
+        if composing != Some(true) {
+            run(cx);
+        }
+    });
 }
 
 /// Quit, unless a piece still needs the writer.
