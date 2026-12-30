@@ -93,10 +93,11 @@ they may have unsaved words, and undo still works when the writer comes back.
 After each look every one of them calls `catch_up`, which takes in what another
 app has written if nothing here is unsaved. Otherwise the next save asks.
 
-`windows.rs` decides where a file is shown: in the library if it is in the
-folder, and else in a window of its own. Either way it is open only once. The
-first time, or when the folder is gone, `WelcomeView` asks for one. That and the
-look of things are in `settings.json`, in Application Support.
+`windows.rs` decides where a file is shown: in the window it has already, or in
+the library if it is in the folder, or in a window of its own. So no file is
+ever on two pages. The first time, or when the folder is gone, `WelcomeView` asks
+for one. That and the look of things are in `settings.json`, in Application
+Support.
 
 ## A save
 

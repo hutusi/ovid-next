@@ -3,6 +3,7 @@
 use crate::piece::{PieceView, Saved};
 use crate::settings::{self, Settings};
 use crate::theme::{CORNER, MAC_BUTTONS, Theme, title_bar};
+use crate::windows;
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui::prelude::FluentBuilder as _;
@@ -15,6 +16,7 @@ use gpui::{
 use jiff::civil::Date;
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
 use ovid_library::folder::{self, Entry};
+use ovid_library::name::is_same;
 use ovid_markdown::gist::gist;
 use ovid_text::journal::{Journal, Unsaved};
 use rust_i18n::t;
@@ -192,7 +194,8 @@ impl LibraryView {
 
     /// Show the piece at `path`.
     pub fn show_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        let there = |p: &&Entity<PieceView>| p.read(cx).path() == Some(path);
+        let is_there = |there: &Path| is_same(there, path);
+        let there = |p: &&Entity<PieceView>| p.read(cx).path().is_some_and(is_there);
         let there = self.open.iter().find(there).cloned();
         let piece = there.unwrap_or_else(|| {
             let journal = Journal::new(&self.journals);
@@ -307,7 +310,12 @@ impl LibraryView {
             })
             .on_click(cx.listener(move |this, _, window, cx| match &row {
                 Row::Open(piece) => this.show(piece.clone(), window, cx),
-                Row::File(entry) => this.show_file(&entry.path, window, cx),
+                Row::File(entry) => {
+                    // It may have a window of its own, from before this was the
+                    // library's folder.
+                    let path = entry.path.clone();
+                    cx.defer(|cx| windows::open(path, cx).detach());
+                }
             }))
             .child(
                 div()

@@ -135,13 +135,10 @@ pub fn start(journals: PathBuf, file: Option<PathBuf>, cx: &mut App) {
     .detach();
 }
 
-/// Show `file`, in the library if it belongs there. Until that is done, another
-/// file can't tell which windows there are.
-fn open(file: PathBuf, cx: &mut App) -> Task<()> {
-    let ours = folder(cx).and_then(|folder| Some((inside(&folder, &file)?, folder)));
-    if let Some((file, folder)) = ours {
-        return in_library(folder, Some(file), cx);
-    }
+/// Show `file`: in the window it has, or in the library if it belongs there, or
+/// in one of its own. Until that is done, another file can't tell which windows
+/// there are.
+pub fn open(file: PathBuf, cx: &mut App) -> Task<()> {
     for (window, root) in windows(cx) {
         if let Root::Piece(view) = root
             && let Some(path) = view.read(cx).path()
@@ -150,6 +147,10 @@ fn open(file: PathBuf, cx: &mut App) -> Task<()> {
             let _ = window.update(cx, |_, window, _| window.activate_window());
             return Task::ready(());
         }
+    }
+    let ours = folder(cx).and_then(|folder| Some((inside(&folder, &file)?, folder)));
+    if let Some((file, folder)) = ours {
+        return in_library(folder, Some(file), cx);
     }
     let journal = Journal::new(&cx.global::<Journals>().folder);
     open_piece(Some(file), journal, None, cx)

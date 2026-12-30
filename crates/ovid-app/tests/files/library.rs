@@ -290,6 +290,36 @@ fn a_file_has_one_window(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_file_with_its_own_window_keeps_it(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let a = folder.path().join("a.md");
+    let windows = start(None, Path::new("/nowhere"), Some(a.clone()), cx);
+    let to = folder.path().to_owned();
+    cx.update(|cx| windows::use_folder(to, cx));
+    cx.run_until_parked();
+    let library = cx.windows()[1];
+    let (view, app) = enter(library, cx);
+    press("甲", app);
+    assert_eq!(page_and_name(&view, app).0, "");
+    assert_eq!(cx.update(|cx| cx.active_window()), Some(windows[0]));
+}
+
+/// Where a file system knows no difference.
+#[gpui::test]
+fn a_file_has_one_page_however_it_is_written(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let other = folder.path().join("A.md");
+    if !other.exists() {
+        return;
+    }
+    let (view, cx) = library(&folder, cx);
+    press("甲", cx);
+    cx.simulate_input("我");
+    cx.update(|_, cx| cx.defer(|cx| windows::open(other, cx).detach()));
+    assert_eq!(page_and_name(&view, cx).0, "我甲");
+}
+
+#[gpui::test]
 fn the_first_start_asks_for_a_folder(cx: &mut TestAppContext) {
     let journals = TempDir::new().unwrap();
     let folder = folder_with(&[("a.md", "甲")]);
