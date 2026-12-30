@@ -41,13 +41,9 @@ pub fn place(folder: &Path, name: &str, now: Option<&Path>) -> PathBuf {
 
 /// `path`, or the same with a number if something else than `now` is there.
 fn free(path: &Path, now: Option<&Path>) -> PathBuf {
-    // A link is something else than the file it leads to.
-    let is_it = |now: &Path, place: &Path| {
-        now == place || !now.is_symlink() && !place.is_symlink() && is_same(now, place)
-    };
     let mut place = path.to_owned();
     let mut n = 2;
-    while place.symlink_metadata().is_ok() && !now.is_some_and(|now| is_it(now, &place)) {
+    while place.symlink_metadata().is_ok() && !now.is_some_and(|now| is_one(now, &place)) {
         let mut name = path.file_stem().unwrap_or_default().to_owned();
         name.push(format!(" {n}"));
         if let Some(kind) = path.extension() {
@@ -69,6 +65,11 @@ pub fn move_file(from: &Path, to: &Path) -> io::Result<PathBuf> {
     }
     fs::rename(from, &to)?;
     Ok(to)
+}
+
+/// Whether both are one file, and not a link and what it leads to.
+pub fn is_one(a: &Path, b: &Path) -> bool {
+    a == b || !a.is_symlink() && !b.is_symlink() && is_same(a, b)
 }
 
 /// Whether both lead to one file. A Mac takes `a.md` and `A.md` for the same.

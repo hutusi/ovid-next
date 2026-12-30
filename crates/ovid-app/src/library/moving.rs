@@ -10,12 +10,12 @@ use crate::theme::Theme;
 use crate::trash::Trash;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AppContext as _, Context, DismissEvent, Div, Entity, FontWeight, InteractiveElement as _,
+    App, AppContext as _, Context, DismissEvent, Div, Entity, FontWeight, InteractiveElement as _,
     ParentElement as _, Pixels, Point, SharedString, StatefulInteractiveElement as _, Styled as _,
     Task, Window, div, point, px,
 };
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use ovid_library::name::{move_file, stem};
+use ovid_library::name::{is_one, move_file, stem};
 use rust_i18n::t;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -207,6 +207,12 @@ impl LibraryView {
         self.say(says.into_owned(), Some(undo), cx);
     }
 
+    /// The piece that is open as `path`, and not by a link to it, or from it.
+    fn open_as(&self, path: &Path, cx: &App) -> Option<Entity<PieceView>> {
+        let is_it = |p: &&Entity<PieceView>| p.read(cx).path().is_some_and(|p| is_one(p, path));
+        self.open.iter().find(is_it).cloned()
+    }
+
     /// The file of a row, with everything in it, and the piece if that is open. None
     /// if there is no file, or if the writer has to say something about it first.
     fn file_of(
@@ -217,7 +223,7 @@ impl LibraryView {
     ) -> Option<(PathBuf, Option<Entity<PieceView>>)> {
         let piece = match row {
             Row::Open(piece) => piece.clone(),
-            Row::File(entry) => match self.open_at(&entry.path, cx) {
+            Row::File(entry) => match self.open_as(&entry.path, cx) {
                 Some(piece) => piece,
                 None => return Some((entry.path.clone(), None)),
             },
@@ -251,7 +257,7 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<PathBuf> {
-        let piece = self.open_at(from, cx);
+        let piece = self.open_as(from, cx);
         // A save under way would look for the file where it was.
         if let Some(piece) = &piece
             && !self.save_piece(piece, window, cx)

@@ -6,6 +6,7 @@ use gpui::{Action as _, Modifiers, MouseButton};
 use ovid_app::library::LibraryView;
 use ovid_app::trash::Trash;
 use ovid_app::{MoveToFolder, MoveToTrash, Rename, bind_keys, windows};
+use ovid_library::shelf::Shelf;
 
 /// Hidden, and so not in the library.
 pub const TRASH: &str = ".Trash";
@@ -276,6 +277,28 @@ fn only_the_piece_that_is_meant_goes_to_the_trash(cx: &mut TestAppContext) {
     assert_eq!(on_disk(&folder.path().join(TRASH).join("新.md")), "乙");
     assert!(cx.simulate_close());
     assert_eq!(on_disk(&new), "新");
+}
+
+#[gpui::test]
+fn a_link_moves_without_its_file(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲"), ("链接/b.md", "乙")]);
+    let (a, links) = (folder.path().join("a.md"), folder.path().join("链接"));
+    std::os::unix::fs::symlink(&a, links.join("link.md")).unwrap();
+    let (view, cx) = start(&folder, cx);
+    cx.update(|_, cx| cx.defer(|cx| windows::open(a, cx).detach()));
+    cx.run_until_parked();
+    // Both have the same title. Here is only the link.
+    let shelf = Shelf::Folder("链接".into());
+    view.update(cx, |v, cx| v.choose(shelf, cx));
+    in_menu("甲", "rename", cx);
+    answer("c", cx);
+    assert!(links.join("c.md").is_symlink());
+    in_menu("甲", "trash", cx);
+    assert!(folder.path().join(TRASH).join("c.md").is_symlink());
+    assert_eq!(page_and_name(&view, cx), ("甲".into(), "a".into()));
+    commit(&shown(&view, cx), "我", cx);
+    wait(cx);
+    assert_eq!(on_disk(&folder.path().join("a.md")), "我甲");
 }
 
 /// The panel and an input method both use Return and Escape.
