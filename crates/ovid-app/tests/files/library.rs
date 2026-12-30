@@ -172,6 +172,19 @@ fn another_apps_change_is_shown_if_nothing_is_lost(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn another_apps_change_is_shown_once_nothing_is_lost(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let (view, cx) = library(&folder, cx);
+    press("甲", cx);
+    cx.simulate_input("我");
+    fs::write(folder.path().join("a.md"), "别处改的").unwrap();
+    view.update(cx, |v, cx| v.look(cx));
+    assert_eq!(page_and_name(&view, cx).0, "我甲");
+    cx.dispatch_action(actions::Undo);
+    assert_eq!(page_and_name(&view, cx).0, "别处改的");
+}
+
+#[gpui::test]
 fn closing_shows_the_piece_that_needs_an_answer(cx: &mut TestAppContext) {
     let folder = folder_with(&[("a.md", "甲"), ("b.md", "乙")]);
     let (a, b) = (folder.path().join("a.md"), folder.path().join("b.md"));

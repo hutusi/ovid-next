@@ -228,6 +228,10 @@ impl PieceView {
         }));
         self.keep(cx);
         self.save_soon(cx);
+        if self.home.is_some() {
+            // Undoing may have left nothing to lose.
+            self.catch_up(cx);
+        }
     }
 
     /// Have the journal hold what the file doesn't.
