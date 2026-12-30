@@ -69,6 +69,8 @@ impl Plain {
         let last = part(at.end.checked_sub(1)?)?;
         let start = first.1.start + at.start - first.0.start;
         let end = last.1.end - (last.0.end - at.end);
+        // Some signs in mathematics are no shorter than their entities, such as
+        // `&acE;`. A part of one is not told apart here: nobody writes them.
         let is_whole = at == first.0 || end - start == at.len();
         Some(start..if is_whole { end } else { start })
     }
