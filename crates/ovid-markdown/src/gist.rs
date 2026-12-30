@@ -36,23 +36,38 @@ pub fn gist(text: &str) -> Gist {
     }
 }
 
-/// `line` as it is read, without Markdown's marks. Empty if it isn't there to be
-/// read.
-pub fn plain(line: &str) -> String {
-    // Indented this far, it would be code.
-    lines(line.trim()).join(" ")
+/// A line as it is read, without Markdown's marks.
+#[derive(Default)]
+pub struct Plain {
+    pub text: String,
+    /// The parts of the text, and where in the line each of them comes from.
+    parts: Vec<(Range<usize>, Range<usize>)>,
 }
 
-/// Whether what is at `at` in `line` can be read there. Addresses can't, for one.
-pub fn is_read(line: &str, at: Range<usize>) -> bool {
-    let indent = line.len() - line.trim_start().len();
-    let parts: Vec<_> = parts(line.trim())
-        .filter(|(text, _)| text.is_some())
-        .map(|(_, part)| part.start + indent..part.end + indent)
-        .collect();
-    // One word can be in several parts, as those in `a_b` are.
-    let is_in_one = |at| parts.iter().any(|part| part.contains(&at));
-    is_in_one(at.start) && is_in_one(at.end.saturating_sub(1))
+impl Plain {
+    pub fn of(line: &str) -> Self {
+        // Indented this far, it would be code.
+        let markdown = line.trim_start();
+        let indent = line.len() - markdown.len();
+        let mut plain = Self::default();
+        for (text, at) in parts(markdown) {
+            let Some(text) = text else { continue };
+            let start = plain.text.len();
+            plain.text.push_str(&text);
+            let at = indent + at.start..indent + at.end;
+            plain.parts.push((start..plain.text.len(), at));
+        }
+        plain
+    }
+
+    /// Where in the line `at` in the text comes from: all of `&amp;` for a `&`.
+    pub fn source(&self, at: Range<usize>) -> Option<Range<usize>> {
+        let part = |at| self.parts.iter().find(|(text, _)| text.contains(&at));
+        let (text, line) = part(at.start)?;
+        let start = line.start + at.start - text.start;
+        let (text, line) = part(at.end.checked_sub(1)?)?;
+        Some(start..line.end - (text.end - at.end))
+    }
 }
 
 /// The lines of `markdown` as they are read, without empty ones.
@@ -91,7 +106,12 @@ fn parts(markdown: &str) -> impl Iterator<Item = (Option<CowStr<'_>>, Range<usiz
                 return None;
             }
             Event::Start(_) | Event::SoftBreak | Event::HardBreak => None,
-            Event::Text(t) | Event::Code(t) | Event::InlineMath(t) if hidden == 0 => Some(t),
+            Event::Text(t) if hidden == 0 => Some(t),
+            Event::Code(t) | Event::InlineMath(t) if hidden == 0 => {
+                // Without the marks on both sides.
+                let marks = (at.len() - t.len()) / 2;
+                return Some((Some(t), at.start + marks..at.end - marks));
+            }
             _ => return None,
         };
         Some((text, at))

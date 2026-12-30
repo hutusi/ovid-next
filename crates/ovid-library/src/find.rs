@@ -2,7 +2,8 @@
 
 use crate::folder::Entry;
 use ovid_markdown::front_matter::front_matter;
-use ovid_markdown::gist::{is_read, plain};
+use ovid_markdown::gist::Plain;
+use ovid_markdown::tags::only_tags;
 use regex::{Error, Regex, RegexBuilder};
 use std::ops::Range;
 use std::sync::Arc;
@@ -92,17 +93,17 @@ impl Query {
             if !self.is_in(line) {
                 return None;
             }
-            let read = plain(line);
+            let plain = Plain::of(line);
+            let read = plain.text.trim();
             let is_name = read == entry.gist.title && !std::mem::replace(&mut named, true);
-            if is_name || !self.is_in(&read) {
+            if is_name || only_tags(read) || !self.is_in(read) {
                 return None;
             }
-            let mut marks = self.marks(line).into_iter();
-            let first = marks.find(|mark| is_read(line, mark.clone()))?;
+            let first = plain.source(self.any.find(&plain.text)?.range())?;
             Some(Line {
                 entry: entry.clone(),
                 at: start + first.start..start + first.end,
-                text: self.part_of(&read),
+                text: self.part_of(read),
             })
         })
     }
@@ -187,6 +188,7 @@ mod tests {
             ("[site](http://needle.org) and ", "."),
             ("![needle](a) <!-- needle --> a_", "_b"),
             ("  - **a** `x", "`"),
+            ("`` ` ", " ``"),
             ("&amp; \\* ", " "),
         ] {
             let text = format!("一\n\n{before}needle{after}\n");
@@ -196,6 +198,25 @@ mod tests {
             };
             assert_eq!(Some(line.at.start), text.rfind("needle"), "{text}");
         }
+    }
+
+    /// Some characters can be written as others, which aren't read.
+    #[test]
+    fn the_place_is_right_after_an_entity() {
+        for (line, words, there) in [
+            ("Salt &amp; camp.", "amp", "amp."),
+            ("&copy; copy", "copy", "copy"),
+            ("&#65;65", "65", "65"),
+            ("a &amp; b", "&", "&amp; b"),
+        ] {
+            let text = format!("一\n\n{line}");
+            let found = Query::new(words).unwrap().lines(&pieces(&[&text]), 9);
+            assert_eq!(Some(found[0].at.start), text.rfind(there), "{text}");
+        }
+        let found = Query::new("&")
+            .unwrap()
+            .lines(&pieces(&["一\n\na &amp; b"]), 9);
+        assert_eq!(found[0].at.len(), "&amp;".len());
     }
 
     #[test]
