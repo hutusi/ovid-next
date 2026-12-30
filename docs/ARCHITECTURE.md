@@ -24,7 +24,7 @@ ovid-app ──┬── ovid-editor ───┬── ovid-text
 |---|---|---|
 | `ovid-text` | The buffer: exact bytes, undo, which state is saved. The journal | no |
 | `ovid-markdown` | What the text means: blocks, marks, tags, front matter, length | no |
-| `ovid-library` | The writer's folder: what is in it, finding words in it, reading and saving a file, what a new one is called | no |
+| `ovid-library` | The writer's folder: what is in it, finding words in it, reading, saving and moving a file, what a new one is called | no |
 | `ovid-editor` | The page: layout, caret, selection, input methods | plain `gpui` only |
 | `ovid-app` | Windows, menus, colours, fonts, when to save, what to ask | yes, with GPUI Kit |
 

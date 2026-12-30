@@ -107,8 +107,7 @@ than it is worth. Don't add any without a case from real use; a comment will do.
   another disk may be the way out. The next change tries again. A crash before
   that brings back what the journal held, for the file it belonged to then.
 - The journals have the usual permissions. `~/Library` is closed to others.
-- A link that leads nowhere is replaced by the file. So is one that leads to a
-  new piece, if the piece then takes the link's name.
+- A link that leads nowhere is replaced by the file.
 - A file outside the library that is opened by its own path has its own window,
   even if a link in the library leads to it and is open too. The one that saves
   second asks before it replaces anything.
