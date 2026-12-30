@@ -128,8 +128,12 @@ than it is worth. Don't add any without a case from real use; a comment will do.
 - Undo moves what is at the path then, without asking whether it is the same file.
   Most apps save by putting a new file in place of the old one, so it is still the
   piece. If a question has to be answered first, that Undo is used up.
-- If another app has made a folder with the very name of a piece, `.md` included,
-  that is what the Trash gets, with all that is in it. Undo brings it back whole.
+- If there is a folder where the file of a page would be, the Trash gets that, with
+  all that is in it. Undo brings it back whole. It takes another app, or a start with
+  the name of a file that isn't there and then a new folder called the same.
+- If another app puts a link in the place of a piece while the panel asks for its
+  new folder, the link is moved, and can lead to another piece from there. Undo of
+  the move and then on the page writes one over the other.
 - Typing the name of a linked folder moves a piece there, out of the library.
 - A file that had its own window before its folder became the library keeps it.
   That window doesn't hear when the file is renamed or trashed in the list, and
