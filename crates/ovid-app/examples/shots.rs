@@ -26,9 +26,10 @@ fn main() -> anyhow::Result<()> {
     let folder = std::env::args_os().nth(1).filter(|f| !f.is_empty());
     let folder = PathBuf::from(folder.context("say which folder to save the pictures in")?);
     std::fs::create_dir_all(&folder)?;
+    let library = tempfile::tempdir()?;
     let pictures = Pictures {
         samples: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("samples"),
-        library: a_library(&folder)?,
+        library: a_library(library.path())?,
         folder,
         names: std::env::args().skip(2).collect(),
     };
