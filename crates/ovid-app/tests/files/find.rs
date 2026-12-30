@@ -7,6 +7,7 @@ use ovid_app::library::LibraryView;
 use ovid_app::settings::{self, Settings};
 use ovid_app::theme::Appearance;
 use ovid_app::{Find, New, windows};
+use ovid_library::shelf::Shelf;
 
 type Library<'a> = (Entity<LibraryView>, &'a mut VisualTestContext);
 
@@ -184,6 +185,20 @@ fn another_look_leaves_the_pick(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.simulate_keystrokes("enter");
     assert_eq!(page_and_name(&view, cx).1, "a");
+}
+
+/// As it is written, and as the list shows it.
+#[gpui::test]
+fn a_nested_tag_is_found(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲"), ("b.md", "乙\n\n#编程/AI")]);
+    let (view, cx) = find(&folder, cx);
+    for typed in ["#编程/AI", "#编程 / ai"] {
+        cx.simulate_input(typed);
+        cx.simulate_keystrokes("enter");
+        assert!(is_listed("乙", cx) && !is_listed("甲", cx), "{typed}");
+        view.update(cx, |v, cx| v.choose(Shelf::Everything, cx));
+        cx.dispatch_action(Find);
+    }
 }
 
 /// Another app writes something that comes in above it.

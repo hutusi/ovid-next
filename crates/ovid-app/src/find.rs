@@ -176,7 +176,8 @@ impl Find {
                     Shelf::Tag(_) => t!("find.tag"),
                     _ => t!("find.folder"),
                 };
-                let found = query.is_in(&name);
+                // One writes them without the spaces.
+                let found = query.is_in(&name) || query.is_in(&name.replace(" / ", "/"));
                 found.then(|| row(&name, kind.into_owned(), Choice::Shelf(shelf.clone())))
             });
             add(&mut self.rows, &t!("find.shelves"), shelves.take(SHELVES));
