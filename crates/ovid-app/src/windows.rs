@@ -176,10 +176,11 @@ pub fn open_at(line: &Line, cx: &mut App) {
     if let Some(page) = pages.find(is_it) {
         let editor = page.read(cx).editor().clone();
         editor.update(cx, |editor, cx| {
-            // The page may say something else than the file did.
-            if let Some(words) = line.place_in(&editor.text()) {
-                editor.select_range(words, cx);
-            }
+            // The page may say something else than the file did. Then nothing is
+            // selected, and not what was before either.
+            let end = editor.selection().end;
+            let words = line.place_in(&editor.text()).unwrap_or(end..end);
+            editor.select_range(words, cx);
         });
     }
 }

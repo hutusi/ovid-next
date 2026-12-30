@@ -320,6 +320,29 @@ fn the_button_ends_the_word_on_the_page(cx: &mut TestAppContext) {
     assert_eq!(page(&piece, cx), "yi二甲");
 }
 
+/// The question about the file is still open, so the page isn't what was looked
+/// through.
+#[gpui::test]
+fn nothing_stays_selected_if_the_words_are_gone(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let (view, cx) = find(&folder, cx);
+    cx.simulate_keystrokes("enter");
+    write_at(&shown(&view, cx), 0, "我", cx);
+    fs::write(folder.path().join("a.md"), "甲\n\nneedle").unwrap();
+    wait(cx);
+    view.update(cx, |v, cx| v.look(cx));
+    cx.dispatch_action(actions::SelectAll);
+    assert_eq!(selected(&view, cx), "我甲");
+    cx.dispatch_action(Find);
+    cx.simulate_input("needle");
+    assert!(is_listed("found needle", cx));
+    cx.simulate_keystrokes("enter");
+    assert_eq!(
+        (page_and_name(&view, cx).0, selected(&view, cx)),
+        ("我甲".into(), "".into())
+    );
+}
+
 /// Another app has changed the file since the library was looked at.
 #[gpui::test]
 fn only_the_words_that_were_found_are_selected(cx: &mut TestAppContext) {
