@@ -2,21 +2,23 @@
 
 use crate::piece::{PieceView, Saved};
 use crate::settings::{self, Settings};
-use crate::theme::{CORNER, MAC_BUTTONS, Theme, title_bar};
+use crate::shelves::{self, Shelves};
+use crate::theme::{CORNER, Theme, title_bar};
 use crate::windows;
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, EntityInputHandler as _, Focusable as _,
-    FontWeight, InteractiveElement as _, IntoElement, ListAlignment, ListState, MouseButton,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
-    Window, div, list, px, svg,
+    AnyElement, App, AppContext as _, Context, Div, Entity, EntityInputHandler as _,
+    Focusable as _, FontWeight, InteractiveElement as _, IntoElement, ListAlignment, ListOffset,
+    ListState, MouseButton, ParentElement as _, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, div, list, px, svg,
 };
 use jiff::civil::Date;
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
 use ovid_library::folder::{self, Entry};
 use ovid_library::name::is_same;
+use ovid_library::shelf::Shelf;
 use ovid_markdown::gist::gist;
 use ovid_text::journal::{Journal, Unsaved};
 use rust_i18n::t;
@@ -27,6 +29,8 @@ use std::time::{Duration, SystemTime};
 
 /// The width that a window needs to show the list too.
 const ROOM: f32 = 820.;
+/// How far from the left of the list a button has room beside the Mac's three.
+const BESIDE_MAC_BUTTONS: f32 = 70.;
 /// How long changes in the folder are gathered before Ovid looks at them.
 const GATHER: Duration = Duration::from_millis(250);
 
@@ -47,6 +51,7 @@ pub struct LibraryView {
     folder: PathBuf,
     /// What is in the folder, as of the last look.
     entries: Vec<Arc<Entry>>,
+    shelves: Shelves,
     /// The piece on the page.
     shown: Entity<PieceView>,
     /// That one, and those that were edited: they may have unsaved words, and
@@ -79,18 +84,19 @@ impl LibraryView {
             .detach();
         let mut open = vec![];
         for (journal, unsaved) in left {
-            let piece = piece(unsaved.file.clone(), &folder, journal, window, cx);
+            let piece = piece(unsaved.file.clone(), folder.clone(), journal, window, cx);
             piece.update(cx, |piece, cx| piece.bring_back(&unsaved, cx));
             open.push(piece);
         }
         let shown = open.last().cloned().unwrap_or_else(|| {
-            let new = piece(file, &folder, Journal::new(&journals), window, cx);
+            let new = piece(file, folder.clone(), Journal::new(&journals), window, cx);
             open.push(new.clone());
             new
         });
         let mut this = Self {
             folder,
             entries: vec![],
+            shelves: Shelves::new(),
             shown,
             open,
             rows: vec![],
@@ -108,6 +114,10 @@ impl LibraryView {
 
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    pub(crate) fn shelves(&mut self) -> &mut Shelves {
+        &mut self.shelves
     }
 
     pub fn shown(&self) -> &Entity<PieceView> {
@@ -129,12 +139,15 @@ impl LibraryView {
         }
         self.looking = true;
         let (folder, before) = (self.folder.clone(), self.entries.clone());
-        let entries = cx.background_spawn(async move { folder::look(&folder, &before).entries });
+        let looked = cx.background_spawn(async move {
+            let there = folder::look(&folder, &before);
+            (there.entries, shelves::in_order(there.folders, there.tags))
+        });
         cx.spawn(async move |this, cx| {
-            let entries = entries.await;
+            let (entries, shelves) = looked.await;
             let _ = this.update(cx, |this, cx| {
                 this.looking = false;
-                this.take_in(entries, cx);
+                this.take_in(entries, shelves, cx);
                 if std::mem::take(&mut this.look_again) {
                     this.look(cx);
                 }
@@ -143,12 +156,40 @@ impl LibraryView {
         .detach();
     }
 
-    fn take_in(&mut self, entries: Vec<Arc<Entry>>, cx: &mut Context<Self>) {
+    fn take_in(
+        &mut self,
+        entries: Vec<Arc<Entry>>,
+        shelves: [Vec<Shelf>; 2],
+        cx: &mut Context<Self>,
+    ) {
+        self.shelves.take_in(shelves);
         self.entries = entries;
         for piece in &self.open {
             piece.update(cx, PieceView::catch_up);
         }
+        match self.shelves.has_chosen() {
+            true => self.set_rows(cx),
+            false => self.choose(Shelf::Everything, cx),
+        }
+    }
+
+    /// Show only what is on `shelf`.
+    pub fn choose(&mut self, shelf: Shelf, cx: &mut Context<Self>) {
+        self.shelves.choose(shelf);
+        if self.shown.read(cx).is_blank(cx) {
+            let home = self.home();
+            self.shown.update(cx, |piece, _| piece.move_to(home));
+        }
         self.set_rows(cx);
+        self.list.scroll_to(ListOffset::default());
+    }
+
+    /// Where a new piece gets its file.
+    fn home(&self) -> PathBuf {
+        match self.shelves.chosen() {
+            Shelf::Folder(folder) => self.folder.join(folder),
+            _ => self.folder.clone(),
+        }
     }
 
     /// Look again whenever something changes in the folder.
@@ -174,7 +215,8 @@ impl LibraryView {
         }));
     }
 
-    /// Work out the rows again, and have the list measure those that differ.
+    /// Work out the rows again. A piece that isn't in the folder, or not yet, is
+    /// on every shelf, so that it can't be overlooked.
     fn set_rows(&mut self, cx: &mut Context<Self>) {
         let listed: HashSet<_> = self.entries.iter().map(|e| e.path.as_path()).collect();
         let is_extra = |view: &&Entity<PieceView>| {
@@ -183,15 +225,10 @@ impl LibraryView {
             matters && piece.path().is_none_or(|path| !listed.contains(path))
         };
         let extra = self.open.iter().filter(is_extra).cloned().map(Row::Open);
-        let files = self.entries.iter().cloned().map(Row::File);
-        let rows: Vec<_> = extra.chain(files).collect();
-        let (old, new) = (self.rows.len(), rows.len());
-        let same = |(a, b): &(&Row, &Row)| a == b;
-        let top = self.rows.iter().zip(&rows).take_while(same).count();
-        let bottom = self.rows.iter().rev().zip(rows.iter().rev());
-        let bottom = bottom.take(old.min(new) - top).take_while(same).count();
-        self.list.splice(top..old - bottom, new - bottom - top);
-        self.rows = rows;
+        let shelf = self.shelves.chosen();
+        let files = self.entries.iter().filter(|e| shelf.holds(e, &self.folder));
+        let rows = extra.chain(files.cloned().map(Row::File)).collect();
+        change_rows(&self.list, &mut self.rows, rows);
         cx.notify();
     }
 
@@ -204,18 +241,22 @@ impl LibraryView {
         let there = self.open.iter().find(there).cloned();
         let piece = there.unwrap_or_else(|| {
             let journal = Journal::new(&self.journals);
-            piece(Some(path.into()), &self.folder, journal, window, cx)
+            piece(Some(path.into()), self.folder.clone(), journal, window, cx)
         });
         self.show(piece, window, cx);
     }
 
     /// Show an empty page, unless there is one already.
     pub fn show_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Shelf::Tag(_) = self.shelves.chosen() {
+            // It has no tag yet, and would be out of sight.
+            self.choose(Shelf::Everything, cx);
+        }
         let piece = match self.shown.read(cx).is_blank(cx) {
             true => self.shown.clone(),
             false => {
                 let journal = Journal::new(&self.journals);
-                piece(None, &self.folder, journal, window, cx)
+                piece(None, self.home(), journal, window, cx)
             }
         };
         self.show(piece, window, cx);
@@ -360,21 +401,33 @@ impl LibraryView {
     }
 
     fn pieces(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let new = div()
-            .id("new_piece")
-            .debug_selector(|| "new_piece".into())
-            .p(px(7.))
-            .rounded(px(8.))
-            .hover(|d| d.bg(theme.hover))
-            // This part of the title bar doesn't move the window.
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(|this, _, window, cx| this.show_new(window, cx)))
-            .child(
-                svg()
-                    .data(include_bytes!("../../../assets/images/new-piece.svg"))
-                    .size(px(16.))
-                    .text_color(theme.muted),
-            );
+        let new = tool(
+            "new_piece",
+            include_bytes!("../../../assets/images/new-piece.svg"),
+            theme,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.show_new(window, cx)));
+        let heading = div()
+            .truncate()
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(self.shelves.heading());
+        let (left, beside, below) = match cx.global::<Settings>().shelves {
+            true => {
+                let heading = heading.text_size(px(15.)).line_height(px(22.));
+                (13., heading.into_any_element(), None)
+            }
+            false => {
+                let show = tool(
+                    "show_shelves",
+                    include_bytes!("../../../assets/images/shelves.svg"),
+                    theme,
+                )
+                .on_click(|_, _, cx| settings::change(cx, |s| s.shelves = true));
+                let heading = heading.text_size(px(18.)).line_height(px(28.));
+                let heading = heading.flex_none().mx(px(12.)).mt(px(6.)).mb(px(8.));
+                (BESIDE_MAC_BUTTONS, show.into_any_element(), Some(heading))
+            }
+        };
         let rows = list(
             self.list.clone(),
             cx.processor(move |this, n, _, cx| this.row(n, theme, cx)),
@@ -385,32 +438,55 @@ impl LibraryView {
             .px(px(10.))
             .flex()
             .flex_col()
-            .child(title_bar().pl(px(MAC_BUTTONS)).justify_end().child(new))
             .child(
-                div()
-                    .flex_none()
-                    .mx(px(12.))
-                    .mt(px(6.))
-                    .mb(px(14.))
-                    .text_size(px(18.))
-                    .line_height(px(28.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(t!("library.everything").into_owned()),
+                title_bar()
+                    .pl(px(left))
+                    .justify_between()
+                    .gap(px(8.))
+                    .child(beside)
+                    .child(new),
             )
-            .child(rows.flex_1().min_h_0().pb(px(12.)))
+            .children(below)
+            .child(rows.flex_1().min_h_0().pt(px(6.)).pb(px(12.)))
     }
 }
 
-/// A view of the piece at `path` in the library, or of a new one.
+/// Give a list new rows, and have it measure only those that differ.
+pub(crate) fn change_rows<R: PartialEq>(list: &ListState, rows: &mut Vec<R>, to: Vec<R>) {
+    let (old, new) = (rows.len(), to.len());
+    let same = |(a, b): &(&R, &R)| a == b;
+    let top = rows.iter().zip(&to).take_while(same).count();
+    let bottom = rows.iter().rev().zip(to.iter().rev());
+    let bottom = bottom.take(old.min(new) - top).take_while(same).count();
+    list.splice(top..old - bottom, new - bottom - top);
+    *rows = to;
+}
+
+/// A button with only a picture, in the title bar.
+pub(crate) fn tool(name: &'static str, icon: &[u8], theme: Theme) -> Stateful<Div> {
+    let icon = svg().data(icon).size(px(16.)).text_color(theme.muted);
+    div()
+        .id(name)
+        .debug_selector(|| name.into())
+        .flex_none()
+        .p(px(7.))
+        .rounded(px(8.))
+        .hover(|d| d.bg(theme.side_pick))
+        // This part of the title bar doesn't move the window.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(icon)
+}
+
+/// A view of the piece at `path` in the library, or of a new one, which gets its
+/// file in `home`.
 fn piece(
     path: Option<PathBuf>,
-    folder: &Path,
+    home: PathBuf,
     journal: Journal,
     window: &mut Window,
     cx: &mut Context<LibraryView>,
 ) -> Entity<PieceView> {
-    let home = Some(folder.to_owned());
-    let piece = cx.new(|cx| PieceView::new(path, home, journal, window, cx));
+    let piece = cx.new(|cx| PieceView::new(path, Some(home), journal, window, cx));
     cx.subscribe(&piece, |this, _, _: &Saved, cx| {
         this.remember(cx);
         this.look(cx);
@@ -453,6 +529,9 @@ impl Render for LibraryView {
             .base()
             .bg(theme.window)
             .flex()
+            .when(has_room && cx.global::<Settings>().shelves, |d| {
+                d.child(self.shelves.column(theme, cx))
+            })
             .when(has_room, |d| d.child(self.pieces(theme, cx)))
             .child(match has_room {
                 true => div()

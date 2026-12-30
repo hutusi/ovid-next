@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
-gpui::actions!(ovid, [MatchMac, Light, Dark, Bigger, Smaller]);
+gpui::actions!(
+    ovid,
+    [MatchMac, Light, Dark, Bigger, Smaller, FoldersAndTags]
+);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -15,6 +18,8 @@ pub struct Settings {
     pub folder: Option<PathBuf>,
     /// The piece in it that was on the page last.
     pub last: Option<PathBuf>,
+    /// Whether the folders and tags are beside the list.
+    pub shelves: bool,
     pub appearance: Appearance,
     pub text_size: f32,
     /// Where they are kept. Without it, only until Ovid ends.
@@ -27,6 +32,7 @@ impl Default for Settings {
         Self {
             folder: None,
             last: None,
+            shelves: false,
             appearance: Appearance::default(),
             text_size: 18.0,
             file: None,
@@ -80,6 +86,7 @@ pub fn handle_changes(cx: &mut App) {
     cx.on_action(|_: &Dark, cx| change(cx, |s| s.appearance = Appearance::Dark));
     cx.on_action(|_: &Bigger, cx| change(cx, |s| s.resize_text(1.0)));
     cx.on_action(|_: &Smaller, cx| change(cx, |s| s.resize_text(-1.0)));
+    cx.on_action(|_: &FoldersAndTags, cx| change(cx, |s| s.shelves = !s.shelves));
 }
 
 #[cfg(test)]

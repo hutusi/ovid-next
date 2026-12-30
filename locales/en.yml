@@ -12,6 +12,7 @@ menu:
   paste: Paste
   select_all: Select All
   view: View
+  shelves: Folders and Tags
   match_mac: Match the Mac
   light: Light
   dark: Dark
@@ -25,6 +26,8 @@ page:
   characters: "%{n} 字"
 library:
   everything: Everything
+  folders: Folders
+  tags: Tags
   today: Today
   day: "%b %-d"
   day_of_year: "%b %-d, %Y"

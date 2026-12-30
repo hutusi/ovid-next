@@ -4,6 +4,7 @@ pub mod fonts;
 pub mod library;
 pub mod piece;
 pub mod settings;
+mod shelves;
 pub mod theme;
 pub mod welcome;
 pub mod windows;
@@ -44,6 +45,7 @@ pub fn run() {
                 KeyBinding::new("cmd-n", New, None),
                 KeyBinding::new("cmd-o", Open, None),
                 KeyBinding::new("cmd-s", piece::Save, None),
+                KeyBinding::new("ctrl-cmd-s", settings::FoldersAndTags, None),
                 KeyBinding::new("cmd-=", settings::Bigger, None),
                 KeyBinding::new("cmd-+", settings::Bigger, None),
                 KeyBinding::new("cmd--", settings::Smaller, None),
@@ -106,6 +108,8 @@ fn set_menus(cx: &App) {
         menu(
             t!("menu.view").into(),
             vec![
+                MenuItem::action(t!("menu.shelves"), FoldersAndTags),
+                MenuItem::separator(),
                 MenuItem::action(t!("menu.match_mac"), MatchMac),
                 MenuItem::action(t!("menu.light"), Light),
                 MenuItem::action(t!("menu.dark"), Dark),

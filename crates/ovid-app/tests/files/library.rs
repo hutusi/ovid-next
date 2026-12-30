@@ -66,7 +66,9 @@ fn is_listed(name: &'static str, cx: &mut VisualTestContext) -> bool {
 pub fn folder_with(pieces: &[(&str, &str)]) -> TempDir {
     let folder = TempDir::new().unwrap();
     for (name, text) in pieces {
-        fs::write(folder.path().join(name), text).unwrap();
+        let path = folder.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
     }
     folder
 }
@@ -132,6 +134,95 @@ fn a_new_piece_joins_the_list(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(empty.upgrade().is_none());
     assert_eq!(files(&folder), ["a.md", "新的一篇.md"]);
+}
+
+/// The library in `folder`, with the folders and tags beside the list.
+fn with_shelves<'a>(
+    folder: &TempDir,
+    cx: &'a mut TestAppContext,
+) -> (Entity<LibraryView>, &'a mut VisualTestContext) {
+    cx.update(|cx| settings::change(cx, |s| s.shelves = true));
+    library(folder, cx)
+}
+
+#[gpui::test]
+fn the_list_shows_one_folder_or_tag(cx: &mut TestAppContext) {
+    let folder = folder_with(&[
+        ("a.md", "甲\n\n#编程/AI"),
+        ("文章/b.md", "乙\n\n#写作"),
+        ("文章/年度总结/c.md", "丙"),
+    ]);
+    let (view, cx) = with_shelves(&folder, cx);
+    let mut listed = |shelf| {
+        press(shelf, cx);
+        let there = ["甲", "乙", "丙"]
+            .into_iter()
+            .filter(|name| is_listed(name, cx));
+        there.collect::<String>()
+    };
+    assert_eq!(listed("folder 文章"), "乙丙");
+    assert_eq!(listed("folder 文章/年度总结"), "丙");
+    assert_eq!(listed("tag 编程"), "甲");
+    assert_eq!(listed("tag 写作"), "乙");
+    assert_eq!(listed("everything"), "甲乙丙");
+    // What is on the page stays there.
+    press("甲", cx);
+    press("tag 写作", cx);
+    assert_eq!(page_and_name(&view, cx).1, "a");
+    // A group can be shut, and all of them put away.
+    press("tags", cx);
+    assert!(!is_listed("tag 写作", cx) && is_listed("folder 文章", cx));
+    press("hide_shelves", cx);
+    assert!(!is_listed("folder 文章", cx) && !is_listed("甲", cx));
+    press("show_shelves", cx);
+    assert!(is_listed("folder 文章", cx));
+}
+
+#[gpui::test]
+fn a_new_piece_goes_where_the_writer_is(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲\n\n#写作")]);
+    fs::create_dir(folder.path().join("文章")).unwrap();
+    let there = folder.path().join("文章");
+    let names = || {
+        let names = fs::read_dir(&there).unwrap().flatten();
+        let mut names: Vec<_> = names
+            .map(|e| e.file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    let (_view, cx) = with_shelves(&folder, cx);
+    // Also the page that was empty before.
+    press("folder 文章", cx);
+    cx.simulate_input("一");
+    wait(cx);
+    assert_eq!(names(), ["一.md"]);
+    press("new_piece", cx);
+    cx.simulate_input("二");
+    wait(cx);
+    assert_eq!(names(), ["一.md", "二.md"]);
+    assert!(is_listed("二", cx) && !is_listed("甲", cx));
+    // It has no tag, but can still be seen.
+    press("tag 写作", cx);
+    press("new_piece", cx);
+    cx.simulate_input("三");
+    wait(cx);
+    assert!(is_listed("三", cx) && is_listed("甲", cx));
+    assert_eq!(files(&folder), ["a.md", "三.md", "文章"]);
+}
+
+#[gpui::test]
+fn everything_is_shown_when_a_shelf_is_gone(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲"), ("文章/b.md", "乙")]);
+    let (view, cx) = with_shelves(&folder, cx);
+    press("folder 文章", cx);
+    press("new_piece", cx);
+    fs::remove_dir_all(folder.path().join("文章")).unwrap();
+    view.update(cx, |v, cx| v.look(cx));
+    assert!(is_listed("甲", cx) && !is_listed("folder 文章", cx));
+    cx.simulate_input("一");
+    wait(cx);
+    assert_eq!(files(&folder), ["a.md", "一.md"]);
 }
 
 #[gpui::test]

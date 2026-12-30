@@ -61,6 +61,8 @@ things the app doesn't use yet: `alerts`, `format` and `outline`.
 - **Journal**: a file with the words of one open piece that aren't saved.
 - **Library**: the pieces in the writer's folder, and the window that shows them.
 - **Entry**: a piece as the list shows it: its title, a few words and the day.
+- **Shelf**: what the list can be narrowed down to: a folder or a tag, with what
+  is below it, or everything.
 
 Offsets are in bytes of the text. macOS counts in UTF-16, and `input.rs` is the
 only place that converts.
@@ -87,6 +89,13 @@ a distance from its top, so an edit further up doesn't move what is being read.
 have changed since the last look, so that looking again at 5,000 pieces takes a
 few hundredths of a second. `LibraryView` looks when it opens, after each save,
 and when macOS says that something in the folder has changed.
+
+The same look says which shelves there are, so they are never kept anywhere: a
+tag is there for as long as a saved piece has it, and a folder for as long as it
+has pieces in it, or nothing at all. `tags::of` finds the tags of a piece by the
+rule that the page colours them by. `shelves.rs` shows the shelves, and
+`LibraryView::choose` narrows the list down to one. A piece without a file is on
+all of them.
 
 The library shows one piece, a `PieceView`, and keeps those that were edited:
 they may have unsaved words, and undo still works when the writer comes back.

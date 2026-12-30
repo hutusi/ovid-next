@@ -12,6 +12,7 @@ menu:
   paste: 粘贴
   select_all: 全选
   view: 显示
+  shelves: 文件夹和标签
   match_mac: 跟随系统
   light: 浅色
   dark: 深色
@@ -25,6 +26,8 @@ page:
   characters: "%{n} 字"
 library:
   everything: 全部
+  folders: 文件夹
+  tags: 标签
   today: 今天
   day: "%-m月%-d日"
   day_of_year: "%Y年%-m月%-d日"

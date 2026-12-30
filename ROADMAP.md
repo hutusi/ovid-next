@@ -5,10 +5,11 @@ one can use. What is done is in the [changelog](CHANGELOG.md).
 
 ## Now: a place to write every day
 
-Ovid opens on a folder, with a list of its pieces beside the page. What isn't
-saved survives a crash. Still to come:
+Ovid opens on a folder, with a list of its pieces beside the page, and its
+folders and tags beside that. What isn't saved survives a crash. Still to come:
 
-- Folders and tags beside the list, and Find
+- Find
+- Moving a piece to another folder, renaming it, and the rest of its menu
 - Focus, with everything but the current paragraph dimmed
 - Find and replace, an insert menu, information about a piece
 - Earlier versions, and Trash with Undo
@@ -48,5 +49,5 @@ On an M2, in a release build:
 |---|---|---|
 | From a key to the painted page, in 100,000 字 | 99% under 16 ms | 99% under 0.7 ms |
 | Launch until one can type | 0.5 s | 0.6 to 1.2 s |
-| Opening a library of 5,000 pieces | 1 s | 0.25 s |
+| Opening a library of 5,000 pieces | 1 s | 0.3 s |
 | When nobody is writing | no CPU to speak of | none measured |

@@ -21,6 +21,10 @@ pub struct Theme {
     pub pick: Hsla,
     /// Under the pointer, beside the sheet.
     pub hover: Hsla,
+    /// Behind the folders and tags. There, the chosen one or one under the
+    /// pointer, and buttons under the pointer beside the sheet.
+    pub side: Hsla,
+    pub side_pick: Hsla,
     /// The piece that is on the page, in the list.
     pub chosen: Hsla,
     /// A button that stands out, and what it says.
@@ -46,6 +50,8 @@ impl Theme {
             faint: rgb(0x6b7275).into(),
             pick: rgb(0xf2f4f4).into(),
             hover: rgb(0xedefef).into(),
+            side: rgb(0xf0f2f2).into(),
+            side_pick: rgb(0xe2e6e6).into(),
             chosen: rgb(0xffffff).into(),
             button: rgb(0x17191a).into(),
             on_button: rgb(0xffffff).into(),
@@ -67,6 +73,8 @@ impl Theme {
             faint: rgb(0x8c9295).into(),
             pick: rgb(0x232627).into(),
             hover: rgb(0x1e2021).into(),
+            side: rgb(0x0f1011).into(),
+            side_pick: rgb(0x24282a).into(),
             chosen: rgb(0x242728).into(),
             button: rgb(0xecedee).into(),
             on_button: rgb(0x111213).into(),

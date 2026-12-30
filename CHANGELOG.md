@@ -12,6 +12,10 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
 - **A library**: Ovid opens on a folder of yours, with a list of everything in it
   beside the page, the latest first. It shows what other apps change there as it
   happens. The first time, Ovid asks which folder that is, or makes a new one.
+- **Folders and tags** in a column beside the list, opened with the button at the
+  top or ⌃⌘S. Choosing one shows only what is in it, or below it. Tags are those
+  in the text, such as `#写作` or `#编程/AI`, and those in a post's front matter.
+  A new piece goes into the folder that is chosen.
 - **New pieces need no name**: ⌘N gives an empty page. Its file is named after
   the first line as soon as there are words, and the name follows that line until
   the piece is closed. Files that were there before keep their names.

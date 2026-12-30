@@ -6,6 +6,8 @@ use super::*;
 use gpui::Action;
 use ovid_app::library::LibraryView;
 use ovid_app::{New, windows};
+use ovid_library::folder::look;
+use ovid_library::shelf::Shelf;
 use proptest::prelude::*;
 use proptest::test_runner::{TestCaseError, TestRunner};
 use std::collections::HashSet;
@@ -13,6 +15,8 @@ use std::collections::HashSet;
 #[derive(Debug, Clone)]
 enum Step {
     New,
+    /// Go to one of the folders or tags, or to everything.
+    Choose(usize),
     /// Show one of the files there are.
     Open(usize),
     /// Every word is a character that only this step has.
@@ -33,6 +37,7 @@ enum Step {
 fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
         2 => Just(Step::New),
+        2 => (0usize..3).prop_map(Step::Choose),
         5 => (0usize..4).prop_map(Step::Open),
         6 => Just(Step::Type),
         2 => Just(Step::Compose),
@@ -61,9 +66,10 @@ struct Model {
 
 impl Model {
     fn paths(&self) -> Vec<PathBuf> {
-        let names = files(&self.folder).into_iter();
-        let names = names.filter(|name| !name.starts_with('.'));
-        names.map(|name| self.folder.path().join(name)).collect()
+        let all = look(self.folder.path(), &[]).entries.into_iter();
+        let mut paths: Vec<_> = all.map(|entry| entry.path.clone()).collect();
+        paths.sort();
+        paths
     }
 
     fn shown(&mut self) -> Entity<PieceView> {
@@ -75,6 +81,11 @@ impl Model {
             let text = |piece: &Entity<PieceView>| piece.read(cx).editor().read(cx).text();
             v.open().iter().map(text).collect()
         })
+    }
+
+    fn allow(&self, writing: bool) {
+        allow(self.folder.path(), writing);
+        allow(&self.folder.path().join("文章"), writing);
     }
 
     /// Whoever wrote `text` doesn't want it any more.
@@ -146,7 +157,7 @@ fn no_words_are_lost_between_pieces() {
 }
 
 fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
-    let folder = folder_with(&[("a.md", "甲"), ("b.md", "乙")]);
+    let folder = folder_with(&[("a.md", "甲"), ("文章/b.md", "乙 #写作")]);
     let mut single = TestAppContext::single();
     single.update(windows::handle_commands);
     let (view, cx) = library(&folder, &mut single);
@@ -164,6 +175,17 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
         let paths = model.paths();
         match step {
             Step::New => model.cx.dispatch_action(New),
+            Step::Choose(n) => {
+                let shelves = [
+                    Shelf::Everything,
+                    Shelf::Folder("文章".into()),
+                    Shelf::Tag("写作".into()),
+                ];
+                let shelf = shelves[n].clone();
+                model
+                    .view
+                    .update(&mut model.cx, |v, cx| v.choose(shelf, cx));
+            }
             Step::Open(n) => {
                 // Like a click, this ends the word.
                 model.unfinished = None;
@@ -195,7 +217,7 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
                 }
             }
             Step::Pass(ms) => model.cx.executor().advance_clock(Duration::from_millis(ms)),
-            Step::DiskFails(fails) => allow(model.folder.path(), !fails),
+            Step::DiskFails(fails) => model.allow(!fails),
             Step::Write(n) => {
                 let path = &paths[n % paths.len()];
                 model.give_up(&on_disk(path));
@@ -210,7 +232,7 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
             .map_err(|e| TestCaseError::fail(format!("after step {n}, {name}: {e}")))?;
     }
     // In the end everything can be closed, and is in a file.
-    allow(model.folder.path(), true);
+    model.allow(true);
     for round in 0.. {
         prop_assert!(round < 12, "it can't be closed");
         if model.close() {

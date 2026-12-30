@@ -9,11 +9,13 @@ use gpui::{
 };
 use ovid_app::fonts;
 use ovid_app::library::LibraryView;
+use ovid_app::settings;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const LENGTH: usize = 100_000;
 const PIECES: usize = 5_000;
+const FOLDERS: usize = 300;
 const TIMES: usize = 400;
 
 fn report(what: &str, mut times: Vec<Duration>) {
@@ -40,7 +42,10 @@ fn main() -> anyhow::Result<()> {
     let path = folder.path().join("long.md");
     std::fs::write(&path, &text)?;
     for n in 1..PIECES {
-        std::fs::write(folder.path().join(format!("{n}.md")), sample)?;
+        // As many folders as a website has that gives posts one each.
+        let folder = folder.path().join(format!("{}", n % FOLDERS));
+        std::fs::create_dir_all(&folder)?;
+        std::fs::write(folder.join(format!("{n}.md")), format!("{sample} #{n}号"))?;
     }
 
     let mut cx = HeadlessAppContext::with_platform(
@@ -51,6 +56,7 @@ fn main() -> anyhow::Result<()> {
     cx.update(|cx| {
         gpui_kit::init(cx);
         fonts::load(cx);
+        settings::change(cx, |s| s.shelves = true);
     });
     let started = Instant::now();
     let home = folder.path().to_owned();

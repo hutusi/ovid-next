@@ -13,6 +13,7 @@ use ovid_app::theme::Appearance::{self, Dark, Light};
 use ovid_app::welcome::WelcomeView;
 use ovid_app::{fonts, speak};
 use ovid_editor::actions;
+use ovid_library::shelf::Shelf;
 use ovid_text::journal::Journal;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -50,15 +51,17 @@ fn main() -> anyhow::Result<()> {
     if pictures.wants("selected") {
         pictures.selected()?;
     }
-    for (name, appearance, language, wide) in [
-        ("library", Light, "en", 1280.),
-        ("library-dark", Dark, "zh-CN", 1280.),
-        ("library-narrow", Light, "en", 700.),
+    let tag = Shelf::Tag("写作".into());
+    for (name, appearance, language, wide, shelf) in [
+        ("library", Light, "en", 1280., Some(Shelf::Everything)),
+        ("library-dark", Dark, "zh-CN", 1280., Some(tag)),
+        ("library-list", Light, "en", 1280., None),
+        ("library-narrow", Light, "en", 700., None),
     ] {
         if !pictures.wants(name) {
             continue;
         }
-        pictures.library(name, appearance, language, wide)?;
+        pictures.library(name, appearance, language, wide, shelf)?;
     }
     for (name, appearance, language, wide) in [
         ("welcome", Light, "en", 1280.),
@@ -83,25 +86,28 @@ fn a_library(folder: &Path) -> anyhow::Result<PathBuf> {
     }
     let short = [
         (
-            "雨天.md",
-            "# 雨天\n\n雨下了一整天。楼下的猫躲在车底，看人来人往。",
+            "随笔/雨天.md",
+            "# 雨天\n\n雨下了一整天。楼下的猫躲在车底，看人来人往。\n\n#写作/随笔",
         ),
         (
             "没有标题.md",
             "先记下来：下周把书架整理好，把不看的书送人。",
         ),
-        ("年度总结.md", "# 年度总结"),
+        ("文章/年度总结/年度总结.md", "# 年度总结\n\n#独立网络"),
     ];
     for (name, text) in short {
+        if let Some(folder) = library.join(name).parent() {
+            std::fs::create_dir_all(folder)?;
+        }
         std::fs::write(library.join(name), text)?;
     }
     let names = [
         OURS,
-        "雨天.md",
+        "随笔/雨天.md",
         ENGLISH,
         "没有标题.md",
         "一切.md",
-        "年度总结.md",
+        "文章/年度总结/年度总结.md",
     ];
     for (name, days) in names.into_iter().zip([0, 0, 3, 20, 120, 800]) {
         let file = std::fs::File::options()
@@ -209,13 +215,19 @@ impl Pictures {
         appearance: Appearance,
         language: &str,
         wide: f32,
+        shelf: Option<Shelf>,
     ) -> anyhow::Result<()> {
         let mut cx = Self::start(appearance, language);
+        cx.update(|cx| settings::change(cx, |s| s.shelves = shelf.is_some()));
         let (folder, shown) = (self.library.clone(), self.library.join(OURS));
         let journals = self.folder.join("nowhere");
         let window = cx.open_window(size(px(wide), px(832.)), |window, cx| {
             cx.new(|cx| LibraryView::new(folder, Some(shown), vec![], journals, window, cx))
         })?;
+        cx.run_until_parked();
+        if let Some(shelf) = shelf {
+            window.update(&mut cx, |view, _, cx| view.choose(shelf, cx))?;
+        }
         self.save(name, window.into(), &mut cx)
     }
 

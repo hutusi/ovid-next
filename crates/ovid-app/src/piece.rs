@@ -187,6 +187,11 @@ impl PieceView {
         (self.edited || self.editor.read(cx).is_dirty()) && !self.is_blank(cx)
     }
 
+    /// Have a new piece get its file in `home`.
+    pub fn move_to(&mut self, home: PathBuf) {
+        self.home = Some(home);
+    }
+
     /// A new page with nothing on it.
     pub fn is_blank(&self, cx: &App) -> bool {
         let editor = self.editor.read(cx);
