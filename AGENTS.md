@@ -111,6 +111,10 @@ than it is worth. Don't add any without a case from real use; a comment will do.
 - A file outside the library that is opened by its own path has its own window,
   even if a link in the library leads to it and is open too. The one that saves
   second asks before it replaces anything.
+- Find saves the page when it opens, and knows what is in it when that is done
+  and the folder has been looked at: after about 20 ms with 5,000 pieces, later
+  if the disk has to wake up. Whoever chooses something before that can begin a
+  second piece with the same words, or get to another piece than the one picked.
 - Two new pieces that begin with the same words and get their files in the same
   moment, as they can after a crash, want the same name. The second one asks, but
   is not in the list: closing the window shows it.
