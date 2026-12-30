@@ -27,6 +27,12 @@ pub fn clean(words: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
+/// What the file at `path` is called, without its kind.
+pub fn stem(path: &Path) -> String {
+    let stem = path.file_stem().unwrap_or_default();
+    stem.to_string_lossy().into_owned()
+}
+
 /// Where in `folder` a piece called `name` can be, with a number if that is
 /// taken. `now` is where it is already, if it has a file.
 pub fn place(folder: &Path, name: &str, now: Option<&Path>) -> PathBuf {

@@ -65,7 +65,7 @@ struct Place {
     expected: Expected,
 }
 
-/// The piece's file is not what it was: Ovid has written or renamed it.
+/// The piece's file is not what it was: Ovid has written or moved it.
 pub struct Saved;
 
 impl EventEmitter<Saved> for PieceView {}
@@ -322,6 +322,16 @@ impl PieceView {
             self.keep(cx);
         }
         self.place.clone()
+    }
+
+    /// The writer has put the file at `path`.
+    pub fn moved_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if let Some(place) = &mut self.place {
+            place.path = path;
+        }
+        self.follows = false;
+        self.keep(cx);
+        cx.emit(Saved);
     }
 
     /// Have the file's name say what the first line does, if Ovid has named it.

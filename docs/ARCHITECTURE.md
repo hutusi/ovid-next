@@ -114,6 +114,14 @@ they may have unsaved words, and undo still works when the writer comes back.
 After each look every one of them calls `catch_up`, which takes in what another
 app has written if nothing here is unsaved. Otherwise the next save asks.
 
+**Moving files** (`library/moving.rs`): renaming a piece and putting it in another
+folder are the same thing, a file that goes from one path to another, and undoing
+it is that backwards. `LibraryView::put` first saves the piece if it is open,
+because a save under way looks for the file where it was, then moves the file with
+`name::move_file`, which never replaces another, and tells the piece where it is
+now. A piece that needs the writer is shown instead. `ask.rs` is the panel that
+asks for the name or the folder.
+
 `windows.rs` decides where a file is shown: in the window it has already, or in
 the library if it is in the folder, or in a window of its own. So no file is on
 two pages, unless a link in the library leads to it from outside. The first time,
@@ -167,6 +175,7 @@ once: each holds a lock, and only one that is alone takes what it finds.
 | `ovid-app/tests/files/main.rs` | A piece and its file: saving, conflicts, closing |
 | `ovid-app/tests/files/library.rs` | The library, and which window a file is shown in |
 | `ovid-app/tests/files/find.rs` | Find, and what each thing it finds leads to |
+| `ovid-app/tests/files/moving.rs` | Renaming and moving pieces, and taking it back |
 | `ovid-app/tests/files/any_order.rs` | All of that in random order, with saves left halfway and Ovid ending at any moment |
 | `ovid-app/tests/files/many_pieces.rs` | The same between several pieces in the library |
 

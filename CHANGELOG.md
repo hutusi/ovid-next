@@ -23,6 +23,11 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
 - **New pieces need no name**: ⌘N gives an empty page. Its file is named after
   the first line as soon as there are words, and the name follows that line until
   the piece is closed. Files that were there before keep their names.
+- **Rename a piece, or move it to another folder**: with a right click in the
+  list, or in the File menu for the one on the page. F2 renames too. A name that is
+  taken gets a number, a new folder is made if you type one, and Undo takes it
+  back for ten seconds. Nothing in the text changes, so links and pictures that a
+  piece finds from its own folder have to be put right by hand.
 - **Files from anywhere else** open in a window of their own. A file that is
   opened and saved without a change keeps every byte.
 - **Writing in Chinese**: input methods work in the page, no comma or closing

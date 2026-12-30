@@ -4,7 +4,7 @@
 use anyhow::Context as _;
 use gpui::{
     AnyWindowHandle, AppContext as _, EntityInputHandler as _, Focusable as _, HeadlessAppContext,
-    WindowHandle, px, size,
+    MouseButton, MouseDownEvent, PlatformInput, WindowHandle, point, px, size,
 };
 use ovid_app::library::LibraryView;
 use ovid_app::piece::PieceView;
@@ -84,6 +84,20 @@ fn main() -> anyhow::Result<()> {
             continue;
         }
         pictures.welcome(name, appearance, language, wide)?;
+    }
+    for (name, appearance, language) in [
+        ("menu", Light, "en"),
+        ("menu-dark", Dark, "zh-CN"),
+        ("rename", Light, "en"),
+        ("folder", Light, "en"),
+        ("folder-dark", Dark, "zh-CN"),
+        // This moves a file, so it comes last.
+        ("moved", Light, "en"),
+    ] {
+        if !pictures.wants(name) {
+            continue;
+        }
+        pictures.moving(name, appearance, language)?;
     }
     Ok(())
 }
@@ -274,6 +288,40 @@ impl Pictures {
             }
         })?;
         self.save(name, window.into(), &mut cx)
+    }
+
+    /// The menu of a piece, and what comes after it.
+    fn moving(&self, name: &str, appearance: Appearance, language: &str) -> anyhow::Result<()> {
+        let mut cx = Self::start(appearance, language);
+        cx.update(ovid_app::bind_keys);
+        let window = self.open_library(1280., &mut cx)?;
+        let anywhere = window.into();
+        if name.starts_with("menu") {
+            cx.update_window(anywhere, |_, window, cx| {
+                let press = MouseDownEvent {
+                    button: MouseButton::Right,
+                    position: point(px(150.), px(310.)),
+                    click_count: 1,
+                    ..MouseDownEvent::default()
+                };
+                window.dispatch_event(PlatformInput::MouseDown(press), cx);
+            })?;
+        } else {
+            window.update(&mut cx, |view, window, cx| match name {
+                "rename" => view.rename(window, cx),
+                _ => view.move_piece(window, cx),
+            })?;
+        }
+        if name == "moved" {
+            cx.run_until_parked();
+            cx.update_window(anywhere, |_, window, cx| {
+                for key in ["down", "enter"] {
+                    let key = gpui::Keystroke::parse(key).unwrap_or_default();
+                    window.dispatch_keystroke(key, cx);
+                }
+            })?;
+        }
+        self.save(name, anywhere, &mut cx)
     }
 
     fn welcome(

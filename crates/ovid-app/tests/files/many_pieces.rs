@@ -5,7 +5,7 @@ use super::library::{folder_with, library};
 use super::*;
 use gpui::Action;
 use ovid_app::library::LibraryView;
-use ovid_app::{Find, New, windows};
+use ovid_app::{Find, MoveToFolder, New, Rename, bind_keys, windows};
 use ovid_library::folder::look;
 use ovid_library::shelf::Shelf;
 use proptest::prelude::*;
@@ -23,6 +23,11 @@ enum Step {
     /// one over it. If there is nothing, begin a piece with the word. Another app
     /// may move everything down in one of the files before that.
     Find(Option<char>, Option<usize>),
+    /// Give the piece on the page one of these names, or move it to one of the
+    /// folders.
+    Rename(&'static str),
+    Move(&'static str),
+    TakeBack,
     /// Every word is a character that only this step has.
     Type,
     Compose,
@@ -48,6 +53,9 @@ fn step() -> impl Strategy<Value = Step> {
             prop::option::of(0usize..4),
         )
             .prop_map(|(old, moved)| Step::Find(old, moved)),
+        2 => prop::sample::select(vec!["a", "c"]).prop_map(Step::Rename),
+        2 => prop::sample::select(vec!["文章", "随笔", ""]).prop_map(Step::Move),
+        2 => Just(Step::TakeBack),
         6 => Just(Step::Type),
         2 => Just(Step::Compose),
         1 => Just(Step::Accept),
@@ -163,6 +171,19 @@ impl Model {
         }
     }
 
+    /// Answer the panel that `command` opens, if it does.
+    fn ask(&mut self, command: impl Action, answer: &str) {
+        at_once(&mut self.cx, vec![command.boxed_clone()]);
+        if self.view.read_with(&self.cx, |v, _| v.asking().is_some()) {
+            match answer {
+                // The first row is the library's own folder.
+                "" => self.cx.simulate_keystrokes("up up up up"),
+                _ => self.cx.simulate_input(answer),
+            }
+            self.cx.simulate_keystrokes("enter");
+        }
+    }
+
     /// Answer the question on the page, if there is one, so that it is kept.
     fn answer(&mut self) {
         self.cx.run_until_parked();
@@ -211,6 +232,7 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
     let folder = folder_with(&[("a.md", "题\n\n甲 甲"), ("文章/b.md", "乙 #写作")]);
     let mut single = TestAppContext::single();
     single.update(gpui_kit::init);
+    single.update(bind_keys);
     single.update(windows::handle_commands);
     let (view, cx) = library(&folder, &mut single);
     let mut model = Model {
@@ -246,6 +268,13 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
                 model.end_word();
             }
             Step::Find(old, moved) => model.find(old.unwrap_or(word), word, moved),
+            Step::Rename(name) => model.ask(Rename, name),
+            Step::Move(folder) => model.ask(MoveToFolder, folder),
+            Step::TakeBack => {
+                if model.cx.debug_bounds("undo").is_some() {
+                    press_at_once("undo", &mut model.cx);
+                }
+            }
             Step::Type => {
                 commit(&model.shown(), &word.to_string(), &mut model.cx);
                 model.words.insert(word);

@@ -5,11 +5,11 @@ use crate::piece::PieceView;
 use crate::settings::{self, Settings};
 use crate::theme::MAC_BUTTONS_AT;
 use crate::welcome::WelcomeView;
-use crate::{ChooseFolder, Find, New, Open, Quit};
+use crate::{ChooseFolder, Find, MoveToFolder, New, Open, Quit, Rename};
 use gpui::{
-    AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Entity, Focusable as _, Global,
-    PathPromptOptions, Render, Task, TitlebarOptions, Window, WindowBounds, WindowOptions, px,
-    size,
+    AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Focusable as _,
+    Global, PathPromptOptions, Render, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    px, size,
 };
 use ovid_library::find::Line;
 use ovid_library::folder::inside;
@@ -389,6 +389,19 @@ pub fn handle_commands(cx: &mut App) {
     cx.on_action(|_: &Open, cx| command(ask_and_open, cx));
     cx.on_action(|_: &Find, cx| command(find, cx));
     cx.on_action(|_: &ChooseFolder, cx| command(choose_folder, cx));
+    cx.on_action(|_: &Rename, cx| command(|cx| in_front(LibraryView::rename, cx), cx));
+    cx.on_action(|_: &MoveToFolder, cx| command(|cx| in_front(LibraryView::move_piece, cx), cx));
+}
+
+/// Do something in the library, if that is the window in front.
+fn in_front(run: fn(&mut LibraryView, &mut Window, &mut Context<LibraryView>), cx: &mut App) {
+    if let Some(window) = cx.active_window() {
+        let _ = window.update(cx, |view, window, cx| {
+            if let Root::Library(view) = Root::of(view) {
+                view.update(cx, |view, cx| run(view, window, cx));
+            }
+        });
+    }
 }
 
 /// Like the editor's own commands, these do nothing in the middle of a word:

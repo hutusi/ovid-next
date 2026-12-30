@@ -5,9 +5,11 @@ mod any_order;
 mod find;
 mod library;
 mod many_pieces;
+mod moving;
 
 use gpui::{
-    ClipboardItem, Entity, EntityInputHandler as _, KeyBinding, TestAppContext, VisualTestContext,
+    ClipboardItem, Entity, EntityInputHandler as _, KeyBinding, MouseDownEvent, MouseUpEvent,
+    PlatformInput, TestAppContext, VisualTestContext,
 };
 use ovid_app::piece::{PieceView, Save};
 use ovid_editor::actions;
@@ -362,6 +364,25 @@ fn press(button: &'static str, cx: &mut VisualTestContext) {
         .unwrap_or_else(|| panic!("no button {button}"));
     cx.simulate_click(at.center(), Default::default());
     cx.run_until_parked();
+}
+
+/// The same, before anything in the background moves on.
+fn press_at_once(button: &'static str, cx: &mut VisualTestContext) {
+    let position = cx.debug_bounds(button).unwrap().center();
+    let down = MouseDownEvent {
+        position,
+        click_count: 1,
+        ..MouseDownEvent::default()
+    };
+    let up = MouseUpEvent {
+        position,
+        click_count: 1,
+        ..MouseUpEvent::default()
+    };
+    cx.update(|window, cx| {
+        window.dispatch_event(PlatformInput::MouseDown(down), cx);
+        window.dispatch_event(PlatformInput::MouseUp(up), cx);
+    });
 }
 
 /// Answer the panel that asks for a place.
