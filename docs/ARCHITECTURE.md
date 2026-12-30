@@ -96,14 +96,15 @@ tag is there for as long as a saved piece has it, and a folder for as long as it
 has pieces in it, or nothing at all. `tags::of` finds the tags of a piece by the
 rule that the page colours them by. `shelves.rs` shows the shelves, and
 `LibraryView::choose` narrows the list down to one. A piece without a file is on
-all of them.
+all of them, and so is a new one while it is on the page.
 
 **Find** (`find.rs` in both `ovid-library` and `ovid-app`) looks through the text
 of every entry on each key press, without a pause or a task in the background:
-the text is there from the last look, and 60 MB of real writing take less than
-10 ms. (Words that every piece has, but never on one line, take twice that.) So
-Enter always means the row one sees. The field is GPUI Kit's. It says nothing of
-a word that is being composed, and until that is done no key does anything else.
+the text is there from the last look, or for an open piece from its page, and
+60 MB of real writing take less than 10 ms. (Words that every piece has, but
+never on one line, take twice that.) So Enter always means the row one sees. The
+field is GPUI Kit's. What an input method shows there isn't looked for, and until
+the word is done no key does anything else.
 
 The library shows one piece, a `PieceView`, and keeps those that were edited:
 they may have unsaved words, and undo still works when the writer comes back.
@@ -111,10 +112,10 @@ After each look every one of them calls `catch_up`, which takes in what another
 app has written if nothing here is unsaved. Otherwise the next save asks.
 
 `windows.rs` decides where a file is shown: in the window it has already, or in
-the library if it is in the folder, or in a window of its own. So no file is
-ever on two pages. The first time, or when the folder is gone, `WelcomeView` asks
-for one. That and the look of things are in `settings.json`, in Application
-Support.
+the library if it is in the folder, or in a window of its own. So no file is on
+two pages, unless a link in the library leads to it from outside. The first time,
+or when the folder is gone, `WelcomeView` asks for one. That and the look of
+things are in `settings.json`, in Application Support.
 
 ## A save
 

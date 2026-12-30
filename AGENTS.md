@@ -108,6 +108,9 @@ than it is worth. Don't add any without a case from real use; a comment will do.
 - The journals have the usual permissions. `~/Library` is closed to others.
 - A link that leads nowhere is replaced by the file. So is one that leads to a
   new piece, if the piece then takes the link's name.
+- A file outside the library that is opened by its own path has its own window,
+  even if a link in the library leads to it and is open too. The one that saves
+  second asks before it replaces anything.
 - Two new pieces that begin with the same words and get their files in the same
   moment, as they can after a crash, want the same name. The second one asks, but
   is not in the list: closing the window shows it.
