@@ -1,18 +1,21 @@
-//! How long a key takes in a long piece, from the key to a painted page:
+//! How long a key takes in a long piece in a big library, from the key to a
+//! painted page:
 //! `cargo run --release -p ovid-app --example speed`.
 
 use anyhow::Context as _;
 use gpui::{
-    AppContext as _, EntityInputHandler as _, Focusable as _, HeadlessAppContext, PlatformInput,
-    ScrollDelta, ScrollEvent, point, px, size,
+    AppContext as _, EntityInputHandler as _, HeadlessAppContext, PlatformInput, ScrollDelta,
+    ScrollEvent, point, px, size,
 };
 use ovid_app::fonts;
-use ovid_app::piece::PieceWindow;
-use ovid_text::journal::Journal;
+use ovid_app::library::LibraryView;
+use ovid_app::settings;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const LENGTH: usize = 100_000;
+const PIECES: usize = 5_000;
+const FOLDERS: usize = 300;
 const TIMES: usize = 400;
 
 fn report(what: &str, mut times: Vec<Duration>) {
@@ -37,8 +40,13 @@ fn main() -> anyhow::Result<()> {
     }
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("long.md");
-    let journal = Journal::new(folder.path());
     std::fs::write(&path, &text)?;
+    for n in 1..PIECES {
+        // As many folders as a website has that gives posts one each.
+        let folder = folder.path().join(format!("{}", n % FOLDERS));
+        std::fs::create_dir_all(&folder)?;
+        std::fs::write(folder.join(format!("{n}.md")), format!("{sample} #{n}号"))?;
+    }
 
     let mut cx = HeadlessAppContext::with_platform(
         gpui_platform::current_platform(true).text_system(),
@@ -48,25 +56,31 @@ fn main() -> anyhow::Result<()> {
     cx.update(|cx| {
         gpui_kit::init(cx);
         fonts::load(cx);
+        settings::change(cx, |s| s.shelves = true);
     });
     let started = Instant::now();
-    let window = cx.open_window(size(px(960.), px(900.)), |window, cx| {
-        let view = cx.new(|cx| PieceWindow::new(Some(path), journal, window, cx));
-        let focus = view.read(cx).editor().focus_handle(cx);
-        window.focus(&focus, cx);
+    let home = folder.path().to_owned();
+    let window = cx.open_window(size(px(1280.), px(832.)), |window, cx| {
+        let journals = home.join("journals");
+        let view = cx.new(|cx| LibraryView::new(home, Some(path), vec![], journals, window, cx));
+        view.update(cx, |view, cx| view.focus(window, cx));
         view
     })?;
-    println!("{length} 字, {} KB", text.len() / 1024);
     println!(
-        "opened and painted in {:.1} ms",
-        started.elapsed().as_secs_f64() * 1e3
+        "{length} 字, {} KB, among {PIECES} pieces",
+        text.len() / 1024
     );
-    let editor = cx
-        .update_window(window.into(), |view, _, cx| {
-            let view = view.downcast::<PieceWindow>().ok()?;
-            Some(view.read(cx).editor().clone())
-        })?
-        .context("not a piece’s window")?;
+    let since = |started: Instant| started.elapsed().as_secs_f64() * 1e3;
+    println!("the page was there after {:.1} ms", since(started));
+    cx.run_until_parked();
+    println!("the list was there after {:.1} ms", since(started));
+    let library = cx.update_window(window.into(), |view, _, _| view.downcast::<LibraryView>())?;
+    let library = library.ok().context("not the library")?;
+    let again = Instant::now();
+    cx.update(|cx| library.update(cx, |view, cx| view.look(cx)));
+    cx.run_until_parked();
+    println!("another look took {:.1} ms", since(again));
+    let editor = cx.update(|cx| library.read(cx).shown().read(cx).editor().clone());
 
     let middle = text
         .match_indices("初稿里")
@@ -97,6 +111,27 @@ fn main() -> anyhow::Result<()> {
         report(&format!("composing at the {place}"), composing);
         report(&format!("a character at the {place}"), typing);
     }
+    // Words that are in every piece, in one, in none, and never on one line.
+    for words in ["写", "4999号", "没有这句话", "桌子 初稿"] {
+        let mut times = vec![];
+        for _ in 0..TIMES / 10 {
+            let field = cx.update_window(window.into(), |_, window, cx| {
+                library.update(cx, |view, cx| view.find(window, cx));
+                let find = library.read(cx).finding();
+                find.map(|find| find.read(cx).field().clone())
+            })?;
+            let field = field.context("Find isn’t open")?;
+            let key = Instant::now();
+            cx.update_window(window.into(), |_, window, cx| {
+                field.update(cx, |f, cx| f.replace_text_in_range(None, words, window, cx));
+            })?;
+            times.push(key.elapsed());
+            cx.update_window(window.into(), |_, window, cx| {
+                library.update(cx, |view, cx| view.find(window, cx));
+            })?;
+        }
+        report(&format!("finding {words}"), times);
+    }
     // Down from the start, and back before the end is reached.
     for (what, step) in [("scrolling", 60.), ("scrolling fast", 900.)] {
         let mut times = vec![];
@@ -104,7 +139,7 @@ fn main() -> anyhow::Result<()> {
             let down = (n as f32 * step / 36_000.) as usize % 2 == 0;
             let by = if down { -step } else { step };
             let event = PlatformInput::Scroll(ScrollEvent {
-                position: point(px(480.), px(400.)),
+                position: point(px(760.), px(400.)),
                 delta: ScrollDelta::Pixels(point(px(0.), px(by))),
                 ..ScrollEvent::default()
             });

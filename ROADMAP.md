@@ -3,15 +3,13 @@
 Ovid is for writing first. It is built in phases, and each ends with something
 one can use. What is done is in the [changelog](CHANGELOG.md).
 
-## Now: an editor worth building on
+## Now: a place to write every day
 
-One window that edits one file, to find out whether writing here, in Chinese
-above all, is good enough. It works, and what isn't saved survives a crash.
-Starting still takes 0.6 to 1.2 seconds. The goal is half a second.
+Ovid opens on a folder, with a list of its pieces beside the page, and its
+folders and tags beside that. ⌘P finds anything in it. What isn't saved survives
+a crash. Still to come:
 
-## 1. A place to write every day
-
-- The library: folders, tags, a list of pieces, and Find
+- Moving a piece to another folder, renaming it, and the rest of its menu
 - Focus, with everything but the current paragraph dimmed
 - Find and replace, an insert menu, information about a piece
 - Earlier versions, and Trash with Undo
@@ -19,7 +17,7 @@ Starting still takes 0.6 to 1.2 seconds. The goal is half a second.
 - Preferences
 - Opening the folder of a website and editing its posts in place
 
-## 2. Richer writing
+## Next: richer writing
 
 - Today, a page for each day
 - Long pieces in parts, with room for sentences set aside
@@ -27,16 +25,17 @@ Starting still takes 0.6 to 1.2 seconds. The goal is half a second.
 - Tables and formulas, drawn and edited
 - Links between pieces
 
-## 3. Sending
+## Then: sending
 
 - To an Amytis site first: copy, commit and push, and update it later
 - Then WeChat, newsletters, Word and PDF
 
 After this the first Ovid can retire.
 
-## 4. Release
+## Release
 
 - An app to download, signed, that updates itself
+- Say so when macOS doesn't let Ovid into the folder. The list is just empty then
 
 ## Not planned
 
@@ -49,7 +48,7 @@ On an M2, in a release build:
 
 | | Goal | Now |
 |---|---|---|
-| From a key to the painted page, in 100,000 字 | 99% under 16 ms | 99% under 0.5 ms |
+| From a key to the painted page, in 100,000 字 | 99% under 16 ms | 99% under 0.7 ms |
 | Launch until one can type | 0.5 s | 0.6 to 1.2 s |
-| Opening a library of 5,000 pieces | 1 s | not built |
+| Opening a library of 5,000 pieces | 1 s | 0.3 s |
 | When nobody is writing | no CPU to speak of | none measured |

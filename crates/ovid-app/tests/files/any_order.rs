@@ -13,6 +13,8 @@ enum Start {
     /// On a name with no file yet.
     New,
     Untitled,
+    /// In the library, where it gets a file by itself.
+    InLibrary,
 }
 
 #[derive(Debug, Clone)]
@@ -27,9 +29,12 @@ enum Step {
     Run(usize),
     Pass(u64),
     DiskFails(bool),
-    /// Another app writes one of the files, or removes it.
+    /// Another app writes one of the files, or removes it. The third one is
+    /// the one that Ovid has named.
     Write(usize),
     Remove(usize),
+    /// The library has seen that something changed in its folder.
+    CatchUp,
     /// Answer the panel that asks for a place, if it is open.
     Choose(Option<usize>),
     /// Press one of the answers there are, if any.
@@ -61,8 +66,9 @@ fn step() -> impl Strategy<Value = Step> {
         6 => (1usize..4).prop_map(Step::Run),
         3 => (1u64..1500).prop_map(Step::Pass),
         1 => any::<bool>().prop_map(Step::DiskFails),
-        2 => (0usize..2).prop_map(Step::Write),
-        1 => (0usize..2).prop_map(Step::Remove),
+        2 => (0usize..3).prop_map(Step::Write),
+        1 => (0usize..3).prop_map(Step::Remove),
+        2 => Just(Step::CatchUp),
         3 => prop::option::weighted(0.8, 0usize..2).prop_map(Step::Choose),
         3 => (0usize..3).prop_map(Step::Press),
         1 => Just(Step::Close),
@@ -71,7 +77,7 @@ fn step() -> impl Strategy<Value = Step> {
 }
 
 /// What a word being composed has in place of `x`, in step `n`.
-fn own_character(n: usize) -> char {
+pub fn own_character(n: usize) -> char {
     char::from_u32(0x4e00 + n as u32).unwrap()
 }
 
@@ -93,10 +99,13 @@ fn answers(cx: &mut VisualTestContext) -> Vec<&'static str> {
 
 /// A window, the files it may write, and what should be so of them.
 struct Model {
-    view: Entity<PieceWindow>,
+    view: Entity<PieceView>,
     cx: VisualTestContext,
     journals: PathBuf,
+    home: Option<PathBuf>,
     paths: Vec<PathBuf>,
+    /// Which of them Ovid has named.
+    named: Option<usize>,
     /// What each file held when Ovid last read or wrote it, and when anyone
     /// last did.
     known: Vec<Option<String>>,
@@ -116,6 +125,29 @@ fn held(paths: &[PathBuf]) -> Vec<Option<String>> {
 impl Model {
     fn look(&mut self) {
         self.now = held(&self.paths);
+    }
+
+    /// Ovid gives a new piece a file, and renames it with its first line.
+    fn see_name(&mut self) {
+        let path = self
+            .view
+            .read_with(&self.cx, |v, _| v.path().map(Path::to_owned));
+        let Some(path) = path.filter(|path| !self.paths.contains(path)) else {
+            return;
+        };
+        if let Some(n) = self.named {
+            self.paths[n] = path;
+        } else {
+            self.named = Some(self.paths.len());
+            self.paths.push(path);
+            self.known.push(None);
+            self.now.push(None);
+        }
+    }
+
+    fn file(&self, n: usize) -> Option<PathBuf> {
+        let n = if n == 2 { self.named } else { Some(n) };
+        n.map(|n| self.paths[n].clone())
     }
 
     fn accept(&mut self) {
@@ -139,11 +171,26 @@ impl Model {
             _ => {}
         }
         press(answer, &mut self.cx);
-        let taken = |v: &PieceWindow| (!v.has_trouble()).then(|| v.path().map(Path::to_owned));
+        let taken = |v: &PieceView| (!v.has_trouble()).then(|| v.path().map(Path::to_owned));
         if answer == "use_other"
             && let Some(path) = self.view.read_with(&self.cx, |v, _| taken(v)).flatten()
         {
             let n = self.paths.iter().position(|p| *p == path).unwrap();
+            self.known[n] = self.now[n].clone();
+        }
+    }
+
+    fn catch_up(&mut self) {
+        let (path, takes) = self.view.read_with(&self.cx, |v, cx| {
+            let e = v.editor().read(cx);
+            (
+                v.path().map(Path::to_owned),
+                !e.is_dirty() && !e.is_composing(),
+            )
+        });
+        self.view.update(&mut self.cx, PieceView::catch_up);
+        let n = self.paths.iter().position(|p| Some(p) == path.as_ref());
+        if let Some(n) = n.filter(|&n| takes && self.now[n].is_some()) {
             self.known[n] = self.now[n].clone();
         }
     }
@@ -170,12 +217,17 @@ impl Model {
         self.now = held(&self.paths);
 
         let mut app = self.cx.cx.clone();
-        let left = open_left(&self.journals, &mut app);
+        let left = open_left(&self.journals, self.home.as_deref(), &mut app);
         let came_back = left.is_some();
         let (view, cx, knew) = left.unwrap_or_else(|| {
             let journal = Journal::new(&self.journals);
             // Not `app`, which is still lent to what might have been left.
-            let (view, cx) = open_with(path.as_deref(), journal, &mut self.cx.cx);
+            let (view, cx) = open_with(
+                path.as_deref(),
+                self.home.as_deref(),
+                journal,
+                &mut self.cx.cx,
+            );
             (view, cx, None)
         });
         prop_assert!(!(saved && came_back), "{text:?} was saved, and came back");
@@ -202,6 +254,7 @@ impl Model {
     /// Check what Ovid has done to the files since the last look, and that
     /// what it says of the page is so. `closes`: the window would close.
     fn check(&mut self, closes: bool) -> Result<(), TestCaseError> {
+        self.see_name();
         let before = std::mem::take(&mut self.now);
         self.look();
         for (n, before) in before.iter().enumerate() {
@@ -254,7 +307,13 @@ impl Model {
 /// `PROPTEST_CASES=5000` looks further.
 #[test]
 fn a_page_called_saved_is_saved() {
-    let start = vec![Start::File, Start::Conflict, Start::New, Start::Untitled];
+    let start = vec![
+        Start::File,
+        Start::Conflict,
+        Start::New,
+        Start::Untitled,
+        Start::InLibrary,
+    ];
     let start = prop::sample::select(start);
     let cases = (start, prop::collection::vec(step(), 1..40));
     if let Err(e) = TestRunner::default().run(&cases, |(start, steps)| play(start, steps)) {
@@ -264,7 +323,8 @@ fn a_page_called_saved_is_saved() {
 
 fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
     let folder = TempDir::new().unwrap();
-    let paths: Vec<_> = ["a.md", "b.md", "last.md"]
+    // Names that no first line here can give.
+    let paths: Vec<_> = ["file.md", "other.md", "last.md"]
         .map(|name| folder.path().join(name))
         .into();
     if matches!(start, Start::File | Start::Conflict) {
@@ -276,16 +336,20 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
     }
     let journals = TempDir::new().unwrap();
     let mut single = TestAppContext::single();
-    let first = (start != Start::Untitled).then_some(paths[0].as_path());
+    let first = !matches!(start, Start::Untitled | Start::InLibrary);
+    let first = first.then_some(paths[0].as_path());
+    let home = (start == Start::InLibrary).then(|| folder.path().to_owned());
     let journal = Journal::new(journals.path());
-    let (view, cx) = open_with(first, journal, &mut single);
+    let (view, cx) = open_with(first, home.as_deref(), journal, &mut single);
     let window = cx.update(|window, _| window.window_handle());
     cx.write_to_clipboard(ClipboardItem::new_string("贴".into()));
     let mut model = Model {
         view,
         cx: VisualTestContext::from_window(window, cx),
         journals: journals.path().to_owned(),
+        home,
         paths,
+        named: None,
         known: vec![],
         now: vec![],
         agreed: vec![],
@@ -320,17 +384,24 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
                 allow(folder.path(), !fails);
             }
             Step::Write(file) => {
+                let Some(file) = model.file(file) else {
+                    continue;
+                };
                 allow(folder.path(), true);
-                fs::write(&model.paths[file], format!("别处 {n}")).unwrap();
+                fs::write(file, format!("别处 {n}")).unwrap();
                 allow(folder.path(), !fails);
                 model.look();
             }
             Step::Remove(file) => {
+                let Some(file) = model.file(file) else {
+                    continue;
+                };
                 allow(folder.path(), true);
-                let _ = fs::remove_file(&model.paths[file]);
+                let _ = fs::remove_file(file);
                 allow(folder.path(), !fails);
                 model.look();
             }
+            Step::CatchUp => model.catch_up(),
             Step::Choose(place) => {
                 if model.cx.did_prompt_for_new_path() {
                     model.choose(place);
@@ -362,7 +433,9 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
         let (dirty, path) = model.view.read_with(&model.cx, |v, cx| {
             (v.editor().read(cx).is_dirty(), v.path().is_some())
         });
-        if path && !dirty {
+        let nothing = page(&model.view, &mut model.cx).trim().is_empty();
+        // An empty page in the library needs no file.
+        if path && !dirty || model.home.is_some() && !path && nothing {
             break;
         }
         let there = answers(&mut model.cx);

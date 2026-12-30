@@ -13,9 +13,9 @@ into Markdown, so there is nothing that could come back different
 ## Crates
 
 ```
-ovid-app ──┬── ovid-editor ──┬── ovid-markdown
-           │                 └── ovid-text
-           └── ovid-library ──── ovid-text
+ovid-app ──┬── ovid-editor ───┬── ovid-text
+           │                  └── ovid-markdown
+           └── ovid-library ───── ovid-markdown
 ```
 
 `ovid-app` also uses the lower two directly. Nothing points upwards.
@@ -24,7 +24,7 @@ ovid-app ──┬── ovid-editor ──┬── ovid-markdown
 |---|---|---|
 | `ovid-text` | The buffer: exact bytes, undo, which state is saved. The journal | no |
 | `ovid-markdown` | What the text means: blocks, marks, tags, front matter, length | no |
-| `ovid-library` | Reading and saving files | no |
+| `ovid-library` | The writer's folder: what is in it, finding words in it, reading and saving a file, what a new one is called | no |
 | `ovid-editor` | The page: layout, caret, selection, input methods | plain `gpui` only |
 | `ovid-app` | Windows, menus, colours, fonts, when to save, what to ask | yes, with GPUI Kit |
 
@@ -58,7 +58,12 @@ things the app doesn't use yet: `alerts`, `format` and `outline`.
 - **State**: which point in the undo history the page is at. A save is of one
   state.
 - **Version**: a hash of what a file held when Ovid last read or wrote it.
-- **Journal**: a file with the words of one window that aren't saved.
+- **Journal**: a file with the words of one open piece that aren't saved.
+- **Library**: the pieces in the writer's folder, and the window that shows them.
+- **Entry**: a piece as the library knows it: its text as of the last look, and
+  the title, a few words and the day for the list.
+- **Shelf**: what the list can be narrowed down to: a folder or a tag, with what
+  is below it, or everything.
 
 Offsets are in bytes of the text. macOS counts in UTF-16, and `input.rs` is the
 only place that converts.
@@ -79,17 +84,56 @@ only place that converts.
 Lines that are not on screen are not laid out. The scroll position is a line and
 a distance from its top, so an edit further up doesn't move what is being read.
 
+## The library
+
+`folder::look` reads the folder, and the folders in it. It reads only files that
+have changed since the last look, so that looking again at 5,000 pieces takes a
+few hundredths of a second. `LibraryView` looks when it opens, after each save,
+and when macOS says that something in the folder has changed.
+
+The same look says which shelves there are, so they are never kept anywhere: a
+tag is there for as long as a saved piece has it, and a folder for as long as it
+has pieces in it, or nothing at all. `tags::of` finds the tags of a piece by the
+rule that the page colours them by. `shelves.rs` shows the shelves, and
+`LibraryView::choose` narrows the list down to one. A piece without a file is on
+all of them, and so is a new one while it is on the page.
+
+**Find** (`find.rs` in both `ovid-library` and `ovid-app`) looks through the text
+of every entry on each key press, without a pause or a task in the background:
+the text is there from the last look, and 60 MB of real writing take less than
+20 ms. So Enter always means the row one sees. It looks for lines in which the
+words could be once Markdown's marks are gone, and reads only those. What isn't
+saved yet is saved when Find opens, and is found then. A page can still say
+something else than its file did, so a found line is looked for once more on the
+page (`Line::place_in`). Either exactly the words that were found are selected
+then, or nothing. The field is GPUI Kit's. What an input method shows there isn't
+looked for, and until the word is done no key does anything else.
+
+The library shows one piece, a `PieceView`, and keeps those that were edited:
+they may have unsaved words, and undo still works when the writer comes back.
+After each look every one of them calls `catch_up`, which takes in what another
+app has written if nothing here is unsaved. Otherwise the next save asks.
+
+`windows.rs` decides where a file is shown: in the window it has already, or in
+the library if it is in the folder, or in a window of its own. So no file is on
+two pages, unless a link in the library leads to it from outside. The first time,
+or when the folder is gone, `WelcomeView` asks for one. That and the look of
+things are in `settings.json`, in Application Support.
+
 ## A save
 
 `piece.rs` in `ovid-app` decides when: a second after the last key, at least
-every five seconds while writing goes on, on ⌘S, and before a window closes.
+every five seconds while writing goes on, on ⌘S, and before a window closes. A
+new piece in the library gets its file first, named after its first line
+([ADR 0009](adr/0009-a-new-piece-names-its-own-file.md)).
 
 1. `Editor::begin_save` gives the text without a half-composed word, and the
    state it is. From here on the page counts as unsaved.
-2. In the background, `file::save` writes a new file beside the old one. It then
-   looks whether the old one still holds the version Ovid knows, gives the new
-   one the old one's permissions, Finder tags and creation date, and puts it in
-   its place ([ADR 0004](adr/0004-a-save-gives-way-to-other-apps.md)).
+2. In the background, the journal first writes down where the piece belongs.
+   Then `file::save` writes a new file beside the old one. It looks whether the
+   old one still holds the version Ovid knows, gives the new one the old one's
+   permissions, Finder tags and creation date, and puts it in its place
+   ([ADR 0004](adr/0004-a-save-gives-way-to-other-apps.md)).
 3. If that worked, the state from step 1 is the saved one. If the writer has
    typed since, the page stays unsaved. If they undo back to that state, it is
    saved.
@@ -108,21 +152,24 @@ can't be saved. The Dock and a logout don't ask an app; they only tell it. Ovid
 then saves what it can.
 
 Whatever isn't in a file is in a journal
-([ADR 0008](adr/0008-a-journal-for-each-window.md)). `PieceWindow::keep` tells it
+([ADR 0008](adr/0008-a-journal-for-each-window.md)). `PieceView::keep` tells it
 after every change and every save, and a thread writes it a quarter of a second
-later to `~/Library/Application Support/Ovid/Unsaved`. Only when the writer says
-where a piece goes does the save wait for the journal. When Ovid starts,
-`journal::take` finds what was left there and `PieceWindow::bring_back` puts it
-back. Two Ovids can run at once: each holds a lock, and only one that is alone
-takes what it finds.
+later to `~/Library/Application Support/Ovid/Unsaved`. When Ovid starts,
+`journal::take` finds what was left there and `PieceView::bring_back` puts it
+back, in the library unless its file is somewhere else. Two Ovids can run at
+once: each holds a lock, and only one that is alone takes what it finds.
 
 ## Tests
 
 | Where | What |
 |---|---|
 | In each file, and `ovid-editor/src/tests.rs` | The parts by themselves; the editor with real key presses and a simulated input method |
-| `ovid-app/tests/files/main.rs` | A window and its file: saving, conflicts, closing |
+| `ovid-app/tests/files/main.rs` | A piece and its file: saving, conflicts, closing |
+| `ovid-app/tests/files/library.rs` | The library, and which window a file is shown in |
+| `ovid-app/tests/files/find.rs` | Find, and what each thing it finds leads to |
 | `ovid-app/tests/files/any_order.rs` | All of that in random order, with saves left halfway and Ovid ending at any moment |
+| `ovid-app/tests/files/many_pieces.rs` | The same between several pieces in the library |
 
 What the tests can't show is how a real input method feels. That has to be tried
-by hand.
+by hand. They don't watch the folder either, because macOS tells of changes
+whenever it likes: a test calls `LibraryView::look` instead.

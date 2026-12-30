@@ -1,6 +1,7 @@
 # ADR 0007: The writing folder keeps the original
 
-**Status:** Accepted, not built yet
+**Status:** Accepted, partly built. How a piece gets its name is now in
+[ADR 0009](0009-a-new-piece-names-its-own-file.md)
 **Date:** 2026-12
 
 ## Context

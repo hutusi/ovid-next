@@ -1,7 +1,9 @@
 menu:
   file: 文件
+  new: 新文章
   open: 打开…
   save: 保存
+  folder: 写作文件夹…
   edit: 编辑
   undo: 撤销
   redo: 重做
@@ -9,7 +11,9 @@ menu:
   copy: 拷贝
   paste: 粘贴
   select_all: 全选
+  find: 查找或执行…
   view: 显示
+  shelves: 文件夹和标签
   match_mac: 跟随系统
   light: 浅色
   dark: 深色
@@ -21,6 +25,36 @@ page:
   untitled: 未命名
   words: "%{n} 词"
   characters: "%{n} 字"
+library:
+  everything: 全部
+  folders: 文件夹
+  tags: 标签
+  today: 今天
+  day: "%-m月%-d日"
+  day_of_year: "%Y年%-m月%-d日"
+find:
+  what: 找一篇文章、搜索文字，或输入命令
+  recent: 最近
+  pieces: 文章
+  lines: 正文里
+  shelves: 文件夹和标签
+  folder: 文件夹
+  tag: 标签
+  do: 执行
+  light: 切换到浅色
+  dark: 切换到深色
+  write: "新文章“%{words}”"
+welcome:
+  where: 你写的东西放在哪里？
+  files: Ovid 把每篇文章都存成你 Mac 上的一个 Markdown 文件。你可以用别的应用打开它们，也可以随时移走。
+  fresh: 从头开始
+  fresh_what: 在“文稿”里新建一个叫 Writing 的文件夹
+  fresh_do: 开始写
+  folder: 用已有的文件夹
+  folder_what: 你的文件会原样保留
+  folder_do: 选择文件夹
+  missing: "文件夹 %{folder} 已经不在了。"
+  failed: "没能建好文件夹：%{why}"
 save:
   changed: 这篇文章在别的应用里改过。
   taken: "那里已经有一个叫“%{name}”的文件。"

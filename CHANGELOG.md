@@ -9,15 +9,29 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
 
 ### Added
 
-- **One window for one Markdown file**: open it, write, and close it. A file that
-  is opened and saved without a change keeps every byte.
+- **A library**: Ovid opens on a folder of yours, with a list of everything in it
+  beside the page, the latest first. It shows what other apps change there as it
+  happens. The first time, Ovid asks which folder that is, or makes a new one.
+- **Folders and tags** in a column beside the list, opened with the button at the
+  top or ⌃⌘S. Choosing one shows only what is in it, or below it. Tags are those
+  in the text, such as `#写作` or `#编程/AI`, and those in a post's front matter.
+  A new piece goes into the folder that is chosen.
+- **Find**, with ⌘P or the button above the list: a piece by its name, any line by
+  the words in it, a folder or a tag, or something Ovid can do. Several words can
+  be in any order. Choosing a line selects the words on its page. If nothing has
+  them, a new piece can begin with them.
+- **New pieces need no name**: ⌘N gives an empty page. Its file is named after
+  the first line as soon as there are words, and the name follows that line until
+  the piece is closed. Files that were there before keep their names.
+- **Files from anywhere else** open in a window of their own. A file that is
+  opened and saved without a change keeps every byte.
 - **Writing in Chinese**: input methods work in the page, no comma or closing
   quote starts a row, and quotes and dashes follow the language around them.
   Double-click selects a word, in Chinese too.
 - **Markdown stays out of the way**: the marks of headings and quotes sit in the
   margin, and other marks show only where the caret is. ⌘B and ⌘I make text bold
   and italic, and leave code alone. Enter goes on with a list or a quote.
-- **Saving by itself**, once a piece has a file: a second after the last key,
+- **Saving by itself**: a second after the last key,
   and at least every five while writing goes on. A window with unsaved words
   doesn't close.
 - **Words survive a crash**: what wasn't saved is back the next time Ovid opens,
@@ -26,7 +40,8 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
   already exists, Ovid asks what to do.
 - **Source Serif 4 and Noto Serif SC** come with the app. ⌘+ and ⌘− change the
   size of the text.
-- **Light and dark**, or whichever the Mac is using.
+- **Light and dark**, or whichever the Mac is using. Ovid remembers this and the
+  size of the text.
 - **English and 简体中文**, following the Mac's language.
 - **Length** at the foot of the page: characters in Chinese, words in other
   languages.

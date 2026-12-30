@@ -77,6 +77,7 @@ impl Unsaved {
 
 /// A window's journal, written by a thread of its own, so that nobody who
 /// types waits for the disk.
+#[derive(Clone)]
 pub struct Journal {
     asks: Sender<Ask>,
 }

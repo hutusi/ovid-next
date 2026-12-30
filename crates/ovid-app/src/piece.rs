@@ -1,15 +1,19 @@
-//! A window with one piece in it.
+//! One piece: its page, and getting it into its file.
 
-use crate::theme::{Appearance, Theme};
+use crate::library;
+use crate::settings::Settings;
+use crate::theme::{CORNER, MAC_BUTTONS, Theme, title_bar};
 use futures::FutureExt as _;
 use futures::future::Shared;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AppContext as _, ClickEvent, Context, Entity, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, Window, div, font, px,
+    App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Task, Window, div, px,
 };
 use ovid_editor::{Editor, EditorEvent, PageStyle};
 use ovid_library::file::{self, Expected, SaveError, Version};
+use ovid_library::name;
 use ovid_markdown::count::{Count, count};
 use ovid_markdown::front_matter;
 use ovid_text::journal::{Journal, Unsaved};
@@ -18,7 +22,7 @@ use rust_i18n::t;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-gpui::actions!(ovid, [Save, MatchMac, Light, Dark, Bigger, Smaller]);
+gpui::actions!(ovid, [Save]);
 
 /// How long after the last key a piece is saved.
 const SAVE_AFTER: Duration = Duration::from_millis(1000);
@@ -61,15 +65,29 @@ struct Place {
     expected: Expected,
 }
 
+/// The piece's file is not what it was: Ovid has written or renamed it.
+pub struct Saved;
+
+impl EventEmitter<Saved> for PieceView {}
+
 /// How a save ends: with what the file holds now, and which state of the page
 /// that is.
 type Saving = Shared<Task<Result<(Version, State), Trouble>>>;
 
-type Answer = fn(&mut PieceWindow, &ClickEvent, &mut Window, &mut Context<PieceWindow>);
+type Answer = fn(&mut PieceView, &ClickEvent, &mut Window, &mut Context<PieceView>);
 
-pub struct PieceWindow {
+pub struct PieceView {
     editor: Entity<Editor>,
     place: Option<Place>,
+    /// The library's folder, for a piece in it. A new one gets a file there by
+    /// itself.
+    home: Option<PathBuf>,
+    /// Ovid has named the file, so the name follows the first line. It does so
+    /// until the piece is closed: from then on others may know the file by its
+    /// name.
+    follows: bool,
+    /// Something was written here since the piece was opened.
+    edited: bool,
     /// The panel that asks for a place is open.
     asking: bool,
     trouble: Option<Trouble>,
@@ -82,14 +100,13 @@ pub struct PieceWindow {
     unsaved_since: Option<Instant>,
     count: Count,
     count_later: Option<Task<()>>,
-    appearance: Appearance,
-    text_size: f32,
     _subscriptions: Vec<Subscription>,
 }
 
-impl PieceWindow {
+impl PieceView {
     pub fn new(
         path: Option<PathBuf>,
+        home: Option<PathBuf>,
         journal: Journal,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -99,6 +116,7 @@ impl PieceWindow {
             Some(Err(trouble)) => (Buffer::new(), None, Some(trouble)),
             None => (Buffer::new(), None, None),
         };
+        cx.default_global::<Settings>();
         let count = length(&buffer.text());
         let editor = cx.new(|cx| {
             let mut editor = Editor::new(buffer, PageStyle::default(), cx);
@@ -110,10 +128,14 @@ impl PieceWindow {
                 EditorEvent::Changed => this.changed(cx),
             }),
             cx.observe_window_appearance(window, Self::restyle),
+            cx.observe_global_in::<Settings>(window, Self::restyle),
         ];
         let mut this = Self {
             editor,
             place,
+            home,
+            follows: false,
+            edited: false,
             asking: false,
             trouble,
             journal,
@@ -122,12 +144,10 @@ impl PieceWindow {
             unsaved_since: None,
             count,
             count_later: None,
-            appearance: Appearance::default(),
-            text_size: 18.0,
             _subscriptions: subscriptions,
         };
         this.restyle(window, cx);
-        window.set_window_title(&this.title());
+        this.name_window(window);
         this
     }
 
@@ -161,16 +181,46 @@ impl PieceWindow {
         self.place.as_ref().map(|place| place.path.as_path())
     }
 
-    fn title(&self) -> SharedString {
+    /// Whether something would be lost with this view: unsaved words, or the way
+    /// back to earlier ones.
+    pub fn is_needed(&self, cx: &App) -> bool {
+        (self.edited || self.editor.read(cx).is_dirty()) && !self.is_blank(cx)
+    }
+
+    /// Have a new piece get its file in `home`.
+    pub fn move_to(&mut self, home: PathBuf) {
+        self.home = Some(home);
+    }
+
+    /// A new page with nothing on it.
+    pub fn is_blank(&self, cx: &App) -> bool {
+        let editor = self.editor.read(cx);
+        self.place.is_none() && editor.snapshot().text().trim().is_empty()
+    }
+
+    /// Whether it was begun on this page, and Ovid has made its file.
+    pub fn is_new(&self) -> bool {
+        self.follows
+    }
+
+    pub fn title(&self) -> SharedString {
         match self.path().and_then(Path::file_stem) {
             Some(name) => name.to_string_lossy().into_owned().into(),
             None => t!("page.untitled").into_owned().into(),
         }
     }
 
+    /// In the library, the window has a name for as long as its piece is shown.
+    fn name_window(&self, window: &mut Window) {
+        if self.home.is_none() {
+            window.set_window_title(&self.title());
+        }
+    }
+
     // Saving.
 
     fn changed(&mut self, cx: &mut Context<Self>) {
+        self.edited = true;
         self.count_later = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(150))
@@ -188,6 +238,10 @@ impl PieceWindow {
         }));
         self.keep(cx);
         self.save_soon(cx);
+        if self.home.is_some() {
+            // Undoing may have left nothing to lose.
+            self.catch_up(cx);
+        }
     }
 
     /// Have the journal hold what the file doesn't.
@@ -227,33 +281,85 @@ impl PieceWindow {
     fn save_soon(&mut self, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
         let since = *self.unsaved_since.get_or_insert(now);
-        if self.place.is_none() || self.must_choose() {
+        if self.has_nowhere_to_go() || self.must_choose() {
             return;
         }
         let left = (since + SAVE_WITHIN).saturating_duration_since(now);
         self.save_later = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_AFTER.min(left)).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.editor.read(cx).is_dirty() {
-                    this.save(cx);
-                }
-            });
+            let _ = this.update(cx, Self::save_waiting);
         }));
+    }
+
+    /// Save what only waits for the writer to pause.
+    pub fn save_waiting(&mut self, cx: &mut Context<Self>) {
+        if self.save_later.is_some() && self.editor.read(cx).is_dirty() {
+            self.save(cx);
+        }
+    }
+
+    /// Whether only the writer can say where the piece is to be kept.
+    fn has_nowhere_to_go(&self) -> bool {
+        self.place.is_none() && self.home.is_none()
+    }
+
+    /// Where the piece is kept. A new one in the library gets its place now, if
+    /// there are any words in it.
+    fn find_place(&mut self, cx: &Context<Self>) -> Option<Place> {
+        if self.place.is_none()
+            && let Some(home) = &self.home
+        {
+            let text = self.editor.read(cx).snapshot().text();
+            if text.trim().is_empty() {
+                return None;
+            }
+            let name = name::of(&text).unwrap_or_else(|| t!("page.untitled").into_owned());
+            self.place = Some(Place {
+                path: name::place(home, &name, None),
+                expected: Expected::Nothing,
+            });
+            self.follows = true;
+            self.keep(cx);
+        }
+        self.place.clone()
+    }
+
+    /// Have the file's name say what the first line does, if Ovid has named it.
+    fn follow_first_line(&mut self, cx: &Context<Self>) {
+        let editor = self.editor.read(cx);
+        let Some(Place { path, .. }) = &mut self.place else {
+            return;
+        };
+        // The next save is soon enough, and does this again.
+        if !self.follows || editor.is_dirty() {
+            return;
+        }
+        let (Some(folder), Some(name)) = (path.parent(), name::of(&editor.text())) else {
+            return;
+        };
+        let to = name::place(folder, &name, Some(path));
+        if to != *path && std::fs::rename(&*path, &to).is_ok() {
+            *path = to;
+        }
     }
 
     /// Write the page as it is now, without making the writer wait. During a
     /// save this does nothing.
     fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(Place { path, expected }) = self.place.clone() else {
-            return;
-        };
         if self.saving.is_some() {
             return;
         }
+        let Some(Place { path, expected }) = self.find_place(cx) else {
+            return;
+        };
         self.unsaved_since = None;
         self.save_later = None;
         let (text, state) = self.editor.update(cx, |e, _| e.begin_save());
+        let journal = self.journal.clone();
         let saving = cx.background_spawn(async move {
+            // It has to name the right file first, or after a crash the words
+            // could go to one that they were kept out of.
+            journal.finish();
             match file::save(&path, &text.bytes(), expected) {
                 Ok(version) => Ok((version, state)),
                 Err(e) => Err(Trouble::of(e, expected)),
@@ -279,6 +385,8 @@ impl PieceWindow {
                 if let Some(place) = &mut self.place {
                     place.expected = Expected::Version(version);
                 }
+                self.follow_first_line(cx);
+                cx.emit(Saved);
                 None
             }
             Err(trouble) => Some(trouble),
@@ -299,7 +407,7 @@ impl PieceWindow {
         if saved {
             // The window closes now, and the app may end with it.
             self.journal.finish();
-        } else if self.place.is_none() {
+        } else if self.has_nowhere_to_go() {
             self.ask_where(window, cx);
         }
         saved
@@ -309,12 +417,12 @@ impl PieceWindow {
     /// are not, which nothing but the writer can change.
     fn write_now(&mut self, cx: &mut Context<Self>) -> bool {
         self.finish_save(cx);
-        let editor = self.editor.read(cx);
-        if !editor.is_dirty() {
+        if !self.editor.read(cx).is_dirty() {
             return true;
         }
-        if self.place.is_none() {
-            return editor.snapshot().text().trim().is_empty();
+        if self.find_place(cx).is_none() {
+            let text = self.editor.read(cx).snapshot().text();
+            return text.trim().is_empty();
         }
         if self.must_choose() {
             return false;
@@ -340,18 +448,9 @@ impl PieceWindow {
             Some(folder) => folder.to_owned(),
             None => std::env::home_dir().unwrap_or_default().join("Documents"),
         };
-        let text = self.editor.read(cx).snapshot().text();
-        let first = text
-            .lines()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or_default();
-        let name: String = first
-            .trim_start_matches(['#', ' '])
-            .chars()
-            .filter(|c| !matches!(c, '/' | ':' | '\\'))
-            .take(40)
-            .collect();
-        let answer = cx.prompt_for_new_path(&folder, Some(&format!("{}.md", name.trim())));
+        let name = name::of(&self.editor.read(cx).snapshot().text());
+        let name = name.unwrap_or_else(|| t!("page.untitled").into_owned());
+        let answer = cx.prompt_for_new_path(&folder, Some(&format!("{name}.md")));
         cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -367,7 +466,7 @@ impl PieceWindow {
     }
 
     fn on_save(&mut self, _: &Save, window: &mut Window, cx: &mut Context<Self>) {
-        if self.place.is_none() {
+        if self.has_nowhere_to_go() {
             self.ask_where(window, cx);
         } else if self.editor.read(cx).is_dirty() && !self.must_choose() {
             self.save(cx);
@@ -385,12 +484,10 @@ impl PieceWindow {
     ) {
         self.finish_save(cx);
         self.place = Some(Place { path, expected });
-        window.set_window_title(&self.title());
+        self.follows = false;
+        self.name_window(window);
         self.trouble = None;
-        // First of all, or a crash could still bring the words back to the
-        // file they were kept out of.
         self.keep(cx);
-        self.journal.finish();
         self.save(cx);
         cx.notify();
     }
@@ -416,53 +513,53 @@ impl PieceWindow {
     /// Take the file as it is now, even if it has changed again: the writer
     /// sees it at once, and their own words are one undo away.
     fn use_other(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let title = self.title();
-        let Some(place) = &mut self.place else { return };
-        self.trouble = match file::read(&place.path) {
-            Ok((bytes, version)) => match self.editor.update(cx, |e, cx| e.reload(&bytes, cx)) {
-                Ok(()) => {
-                    place.expected = Expected::Version(version);
-                    None
-                }
-                Err(_) => {
-                    let why = t!("open.not_text", name = title);
-                    Some(Trouble::Failed(why.into_owned().into()))
-                }
-            },
-            Err(e) => Some(Trouble::Failed(e.to_string().into())),
-        };
+        self.trouble = self.read_again(cx).err();
         self.keep(cx);
         cx.notify();
     }
 
-    // How it looks.
-
-    fn theme(&self, window: &Window) -> Theme {
-        self.appearance.theme(window.appearance())
+    fn read_again(&mut self, cx: &mut Context<Self>) -> Result<(), Trouble> {
+        let title = self.title();
+        let Some(place) = &mut self.place else {
+            return Ok(());
+        };
+        let failed = |why: String| Trouble::Failed(why.into());
+        let (bytes, version) = file::read(&place.path).map_err(|e| failed(e.to_string()))?;
+        let read = self.editor.update(cx, |e, cx| e.reload(&bytes, cx));
+        read.map_err(|_| failed(t!("open.not_text", name = title).into_owned()))?;
+        place.expected = Expected::Version(version);
+        Ok(())
     }
 
-    fn style(&self, window: &Window) -> PageStyle {
-        PageStyle {
-            colors: self.theme(window).page,
-            text_size: self.text_size,
-            ..PageStyle::default()
+    /// Another app may have changed the file. If nothing here is lost by it,
+    /// show what is there now. Otherwise the next save asks.
+    pub fn catch_up(&mut self, cx: &mut Context<Self>) {
+        let editor = self.editor.read(cx);
+        if editor.is_dirty() || editor.is_composing() || self.saving.is_some() {
+            return;
+        }
+        let is_new = |place: &Place| {
+            let there = file::read(&place.path);
+            there.is_ok_and(|(_, there)| place.expected != Expected::Version(there))
+        };
+        if self.place.as_ref().is_some_and(is_new) {
+            // If it can't be shown, the page stays as it is, and is asked about
+            // once there is something to save.
+            let _ = self.read_again(cx);
+            cx.notify();
         }
     }
 
+    // How it looks.
+
     fn restyle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let style = self.style(window);
+        let style = PageStyle {
+            colors: Theme::of(window, cx).page,
+            text_size: cx.global::<Settings>().text_size,
+            ..PageStyle::default()
+        };
         self.editor.update(cx, |e, cx| e.set_style(style, cx));
         cx.notify();
-    }
-
-    pub fn set_appearance(&mut self, to: Appearance, window: &mut Window, cx: &mut Context<Self>) {
-        self.appearance = to;
-        self.restyle(window, cx);
-    }
-
-    fn resize_text(&mut self, by: f32, window: &mut Window, cx: &mut Context<Self>) {
-        self.text_size = (self.text_size + by).clamp(15.0, 22.0);
-        self.restyle(window, cx);
     }
 
     fn footer(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -557,54 +654,25 @@ fn length(text: &str) -> Count {
     count(text.get(body..).unwrap_or_default())
 }
 
-impl Render for PieceWindow {
+impl Render for PieceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme(window);
-        let mut ui = font("Inter");
-        ui.fallbacks = Some(gpui::FontFallbacks::from_fonts(vec!["PingFang SC".into()]));
-        div()
-            .size_full()
+        let theme = Theme::of(window, cx);
+        // In the library the list says which piece this is.
+        let title = self.home.is_none().then(|| self.title());
+        let beside_list = self.home.is_some() && library::has_room(window);
+        let left = if beside_list { 20. } else { MAC_BUTTONS };
+        theme
+            .base()
+            .when(beside_list, |d| d.rounded(CORNER))
             .flex()
             .flex_col()
-            .bg(theme.sheet)
-            .text_color(theme.ink)
-            .font(ui)
-            .text_size(px(13.))
-            .line_height(px(20.))
             .on_action(cx.listener(Self::on_save))
-            .on_action(cx.listener(|this, _: &MatchMac, window, cx| {
-                this.set_appearance(Appearance::MatchMac, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &Light, window, cx| {
-                this.set_appearance(Appearance::Light, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &Dark, window, cx| {
-                this.set_appearance(Appearance::Dark, window, cx)
-            }))
-            .on_action(
-                cx.listener(|this, _: &Bigger, window, cx| this.resize_text(1.0, window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &Smaller, window, cx| this.resize_text(-1.0, window, cx)),
-            )
             .child(
-                div()
-                    .id("header")
-                    .flex_none()
-                    .h(px(48.))
-                    .pl(px(92.))
+                title_bar()
+                    .pl(px(left))
                     .pr(px(12.))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .on_mouse_down(MouseButton::Left, |event, window, _| {
-                        if event.click_count == 2 {
-                            window.titlebar_double_click();
-                        } else {
-                            window.start_window_move();
-                        }
-                    })
-                    .child(div().text_color(theme.muted).child(self.title())),
+                    .text_color(theme.muted)
+                    .children(title),
             )
             .child(div().flex_1().min_h_0().child(self.editor.clone()))
             .child(self.footer(theme, cx))

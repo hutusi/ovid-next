@@ -7,15 +7,16 @@ in `../ovid-claude`: read it, never change it.
 ## Commands
 
 ```sh
-cargo run -p ovid-app -- piece.md           # the app, on one file
+cargo run -p ovid-app                       # the app, on the library
+cargo run -p ovid-app -- piece.md           # or on one file
 cargo test --workspace                      # always the whole workspace, see below
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check licenses bans sources
 
-# What it looks like, without a window
-cargo run -p ovid-app --example shots -- <folder>
-# How long a key takes in a 100,000-字 piece
+# What it looks like, without a window: all pictures, or those with these names
+cargo run -p ovid-app --example shots -- <folder> [names]
+# How long a key takes in a 100,000-字 piece, among 5,000 others
 cargo run --release -p ovid-app --example speed
 # Real writing must come back byte for byte; works on a copy
 OVID_CORPUS=<folder> cargo test -p ovid-app --test files -- --ignored
@@ -57,16 +58,19 @@ Change them in the same commit as the code.
   known to have worked: `Editor::begin_save` gives the text together with the
   state it is, and only that state is then saved. Only one save is under way at
   a time. A window with unsaved words doesn't close, and one that can't be
-  asked counts as having some. Whatever isn't in the file is in the window's
-  journal: call `PieceWindow::keep` wherever that changes.
+  asked counts as having some. Whatever isn't in the file is in the piece's
+  journal: call `PieceView::keep` wherever that changes.
 - **What an input method commits is only text.** No Markdown rule, shortcut or
   automatic edit may act on it. What it shows before that isn't text at all:
   `Editor::snapshot` leaves it out, and no command does anything until the word
-  is done. Register commands with `Editor::command`, which sees to that.
+  is done. Register commands with `Editor::command`, or the app's own in
+  `windows::handle_commands`: both see to that. Only those in `settings.rs` don't
+  wait: they change how things look, and the word goes on.
 - **Test what happens in between.** Saving, typing, composing, undoing and
   quitting each work alone; bugs are where they meet.
   `ovid-app/tests/files/any_order.rs` does them in any order, with saves left
-  halfway and Ovid ending at any moment. A new action belongs in it.
+  halfway and Ovid ending at any moment, and `many_pieces.rs` goes from piece to
+  piece in the library. A new action belongs in one of them.
 - **`ovid-text`, `ovid-markdown` and `ovid-library` know nothing of GPUI**, and
   `ovid-editor` only plain `gpui`, not Kit.
 - **No test may depend on how fast the computer is.** Hold things still, or run
@@ -103,6 +107,21 @@ than it is worth. Don't add any without a case from real use; a comment will do.
   another disk may be the way out. The next change tries again. A crash before
   that brings back what the journal held, for the file it belonged to then.
 - The journals have the usual permissions. `~/Library` is closed to others.
-- A link that leads nowhere is replaced by the file.
+- A link that leads nowhere is replaced by the file. So is one that leads to a
+  new piece, if the piece then takes the link's name.
+- A file outside the library that is opened by its own path has its own window,
+  even if a link in the library leads to it and is open too. The one that saves
+  second asks before it replaces anything.
+- Find saves the page when it opens, and knows what is in it when that is done
+  and the folder has been looked at: after about 20 ms with 5,000 pieces, later
+  if the disk has to wake up. Whoever chooses something before that can begin a
+  second piece with the same words, or get to another piece than the one picked.
+- If another app writes to the same file while Find is open, the pick can go to
+  the line that has come to that place. A letter whose accent is stored apart is
+  left out when only the letter was looked for.
+- What was undone can't be redone after another app's change has been shown.
+- Two new pieces that begin with the same words and get their files in the same
+  moment, as they can after a crash, want the same name. The second one asks, but
+  is not in the list: closing the window shows it.
 - "Use the other" takes the file as it is then, even if it has changed again
   since the question. The page shows it, and undo brings back the writer's own.

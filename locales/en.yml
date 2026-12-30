@@ -1,7 +1,9 @@
 menu:
   file: File
+  new: New Piece
   open: Open…
   save: Save
+  folder: Writing Folder…
   edit: Edit
   undo: Undo
   redo: Redo
@@ -9,7 +11,9 @@ menu:
   copy: Copy
   paste: Paste
   select_all: Select All
+  find: Find or Do Anything…
   view: View
+  shelves: Folders and Tags
   match_mac: Match the Mac
   light: Light
   dark: Dark
@@ -21,6 +25,36 @@ page:
   untitled: Untitled
   words: "%{n} words"
   characters: "%{n} 字"
+library:
+  everything: Everything
+  folders: Folders
+  tags: Tags
+  today: Today
+  day: "%b %-d"
+  day_of_year: "%b %-d, %Y"
+find:
+  what: Find a piece, search the words, or type a command
+  recent: Recent
+  pieces: Pieces
+  lines: In the words
+  shelves: Folders and tags
+  folder: Folder
+  tag: Tag
+  do: Do
+  light: Switch to light
+  dark: Switch to dark
+  write: "New piece “%{words}”"
+welcome:
+  where: Where should your writing live?
+  files: Ovid keeps every piece as a plain Markdown file on your Mac. You can open the files in any other app, and move them whenever you like.
+  fresh: Start fresh
+  fresh_what: A new folder called Writing, in Documents
+  fresh_do: Start writing
+  folder: Use a folder you have
+  folder_what: Your files stay exactly as they are
+  folder_do: Choose folder
+  missing: "The folder %{folder} isn’t there any more."
+  failed: "Couldn’t make the folder: %{why}"
 save:
   changed: This piece was changed in another app.
   taken: "There is already a file called “%{name}” there."

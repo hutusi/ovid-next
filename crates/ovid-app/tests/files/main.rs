@@ -2,11 +2,14 @@
 #![allow(clippy::unwrap_used)]
 
 mod any_order;
+mod find;
+mod library;
+mod many_pieces;
 
 use gpui::{
     ClipboardItem, Entity, EntityInputHandler as _, KeyBinding, TestAppContext, VisualTestContext,
 };
-use ovid_app::piece::{PieceWindow, Save};
+use ovid_app::piece::{PieceView, Save};
 use ovid_editor::actions;
 use ovid_text::journal::{self, Journal};
 use std::fs;
@@ -24,7 +27,7 @@ fn piece(text: &str) -> (TempDir, PathBuf) {
 fn open<'a>(
     path: &Path,
     cx: &'a mut TestAppContext,
-) -> (Entity<PieceWindow>, &'a mut VisualTestContext) {
+) -> (Entity<PieceView>, &'a mut VisualTestContext) {
     open_window(Some(path), cx)
 }
 
@@ -32,18 +35,28 @@ fn open<'a>(
 fn open_window<'a>(
     path: Option<&Path>,
     cx: &'a mut TestAppContext,
-) -> (Entity<PieceWindow>, &'a mut VisualTestContext) {
-    open_with(path, Journal::new(Path::new("/nowhere")), cx)
+) -> (Entity<PieceView>, &'a mut VisualTestContext) {
+    open_with(path, None, Journal::new(Path::new("/nowhere")), cx)
+}
+
+/// A new page in the library's folder, `home`.
+fn open_new<'a>(
+    home: &TempDir,
+    cx: &'a mut TestAppContext,
+) -> (Entity<PieceView>, &'a mut VisualTestContext) {
+    let journal = Journal::new(Path::new("/nowhere"));
+    open_with(None, Some(home.path()), journal, cx)
 }
 
 fn open_with<'a>(
     path: Option<&Path>,
+    home: Option<&Path>,
     journal: Journal,
     cx: &'a mut TestAppContext,
-) -> (Entity<PieceWindow>, &'a mut VisualTestContext) {
-    let path = path.map(Path::to_owned);
+) -> (Entity<PieceView>, &'a mut VisualTestContext) {
+    let (path, home) = (path.map(Path::to_owned), home.map(Path::to_owned));
     let (view, cx) = cx.add_window_view(|window, cx| {
-        let view = PieceWindow::new(path, journal, window, cx);
+        let view = PieceView::new(path, home, journal, window, cx);
         window.focus(
             &gpui::Focusable::focus_handle(view.editor().read(cx), cx),
             cx,
@@ -58,18 +71,19 @@ fn open_with<'a>(
 /// and say which version of its file Ovid knew.
 fn open_left<'a>(
     journals: &Path,
+    home: Option<&Path>,
     cx: &'a mut TestAppContext,
-) -> Option<(Entity<PieceWindow>, &'a mut VisualTestContext, Option<u64>)> {
+) -> Option<(Entity<PieceView>, &'a mut VisualTestContext, Option<u64>)> {
     let (hold, mut left) = journal::take(journals).unwrap();
     hold.opened();
     assert!(left.len() < 2);
     let (journal, unsaved) = left.pop()?;
-    let (view, cx) = open_with(unsaved.file.as_deref(), journal, cx);
+    let (view, cx) = open_with(unsaved.file.as_deref(), home, journal, cx);
     view.update(cx, |v, cx| v.bring_back(&unsaved, cx));
     Some((view, cx, unsaved.version))
 }
 
-fn write_at(view: &Entity<PieceWindow>, at: usize, text: &str, cx: &mut VisualTestContext) {
+fn write_at(view: &Entity<PieceView>, at: usize, text: &str, cx: &mut VisualTestContext) {
     let editor = view.read_with(cx, |v, _| v.editor().clone());
     editor.update_in(cx, |e, window, cx| {
         e.place_caret(at, cx);
@@ -79,7 +93,7 @@ fn write_at(view: &Entity<PieceWindow>, at: usize, text: &str, cx: &mut VisualTe
 
 /// What an input method shows in the middle of a word. Nothing means it has
 /// taken the word back.
-fn compose(view: &Entity<PieceWindow>, text: &str, cx: &mut VisualTestContext) {
+fn compose(view: &Entity<PieceView>, text: &str, cx: &mut VisualTestContext) {
     let editor = view.read_with(cx, |v, _| v.editor().clone());
     editor.update_in(cx, |e, window, cx| {
         e.replace_and_mark_text_in_range(None, text, None, window, cx);
@@ -87,15 +101,24 @@ fn compose(view: &Entity<PieceWindow>, text: &str, cx: &mut VisualTestContext) {
 }
 
 /// The word an input method ends with.
-fn commit(view: &Entity<PieceWindow>, text: &str, cx: &mut VisualTestContext) {
+fn commit(view: &Entity<PieceView>, text: &str, cx: &mut VisualTestContext) {
     let editor = view.read_with(cx, |v, _| v.editor().clone());
     editor.update_in(cx, |e, window, cx| {
         e.replace_text_in_range(None, text, window, cx);
     });
 }
 
-fn page(view: &Entity<PieceWindow>, cx: &mut VisualTestContext) -> String {
+fn page(view: &Entity<PieceView>, cx: &mut VisualTestContext) -> String {
     view.read_with(cx, |v, cx| v.editor().read(cx).text())
+}
+
+/// What is in `folder`, by name.
+fn files(folder: &TempDir) -> Vec<String> {
+    let names = fs::read_dir(folder.path()).unwrap();
+    let names = names.map(|e| e.unwrap().file_name().into_string().unwrap());
+    let mut names: Vec<_> = names.collect();
+    names.sort();
+    names
 }
 
 fn on_disk(path: &Path) -> String {
@@ -116,7 +139,7 @@ fn wait(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn may_close(view: &Entity<PieceWindow>, cx: &mut VisualTestContext) -> bool {
+fn may_close(view: &Entity<PieceView>, cx: &mut VisualTestContext) -> bool {
     view.update_in(cx, |v, window, cx| v.save_now(window, cx))
 }
 
@@ -497,7 +520,7 @@ fn a_place_that_does_not_work_can_be_changed(cx: &mut TestAppContext) {
 fn quit_key(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.bind_keys([KeyBinding::new("cmd-q", ovid_app::Quit, None)]);
-        ovid_app::handle_quitting(cx);
+        ovid_app::windows::handle_quitting(cx);
     });
 }
 
@@ -525,14 +548,14 @@ fn the_dock_and_a_logout_save_first(cx: &mut TestAppContext) {
 fn what_no_file_has_comes_back_after_the_dock_quits(cx: &mut TestAppContext) {
     let journals = TempDir::new().unwrap();
     quit_key(cx);
-    let (view, app) = open_with(None, Journal::new(journals.path()), cx);
+    let (view, app) = open_with(None, None, Journal::new(journals.path()), cx);
     write_at(&view, 0, "没有文件", app);
     compose(&view, "ci", app);
     app.update(|_, cx| cx.defer(|cx| cx.shutdown()));
     drop(view);
 
     let mut next = TestAppContext::single();
-    let (view, app, _) = open_left(journals.path(), &mut next).unwrap();
+    let (view, app, _) = open_left(journals.path(), None, &mut next).unwrap();
     assert_eq!(page(&view, app), "没有文件", "without the unfinished word");
     assert!(!may_close(&view, app), "it still has no file");
     app.dispatch_action(actions::Undo);
@@ -544,7 +567,7 @@ fn what_no_file_has_comes_back_after_the_dock_quits(cx: &mut TestAppContext) {
 fn what_was_undone_before_closing_stays_undone(cx: &mut TestAppContext) {
     let journals = TempDir::new().unwrap();
     let (_folder, path) = piece("原文");
-    let (view, cx) = open_with(Some(&path), Journal::new(journals.path()), cx);
+    let (view, cx) = open_with(Some(&path), None, Journal::new(journals.path()), cx);
     write_at(&view, 0, "不要的", cx);
     view.read_with(cx, |v, _| v.journal().finish());
     cx.dispatch_action(actions::Undo);
@@ -560,7 +583,7 @@ fn what_is_saved_elsewhere_leaves_the_old_file_alone(cx: &mut TestAppContext) {
     let (folder, path) = piece("原文");
     let elsewhere = TempDir::new().unwrap();
     let other = elsewhere.path().join("b.md");
-    let (view, cx) = open_with(Some(&path), Journal::new(journals.path()), cx);
+    let (view, cx) = open_with(Some(&path), None, Journal::new(journals.path()), cx);
     allow(folder.path(), false);
     write_at(&view, 0, "我的", cx);
     wait(cx);
@@ -581,14 +604,14 @@ fn what_is_saved_elsewhere_leaves_the_old_file_alone(cx: &mut TestAppContext) {
 fn what_comes_back_replaces_nobody_elses_words(cx: &mut TestAppContext) {
     let journals = TempDir::new().unwrap();
     let (_folder, path) = piece("原文");
-    let (view, app) = open_with(Some(&path), Journal::new(journals.path()), cx);
+    let (view, app) = open_with(Some(&path), None, Journal::new(journals.path()), cx);
     write_at(&view, 0, "我的", app);
     view.read_with(app, |v, _| v.journal().finish());
     app.update(|window, _| window.remove_window());
     drop(view);
     fs::write(&path, "别处改的").unwrap();
 
-    let (view, app, _) = open_left(journals.path(), cx).unwrap();
+    let (view, app, _) = open_left(journals.path(), None, cx).unwrap();
     assert_eq!(page(&view, app), "我的原文");
     wait(app);
     assert_eq!(on_disk(&path), "别处改的");
@@ -655,6 +678,69 @@ fn real_writing_comes_back_byte_for_byte(cx: &mut TestAppContext) {
     }
     println!("{texts} texts and {others} other files are as they were");
     assert!(texts > 0);
+}
+
+#[gpui::test]
+fn a_new_piece_gets_a_file_named_after_its_first_line(cx: &mut TestAppContext) {
+    let home = TempDir::new().unwrap();
+    let (view, cx) = open_new(&home, cx);
+    write_at(&view, 0, "\n", cx);
+    wait(cx);
+    assert_eq!(files(&home), [""; 0], "there are no words yet");
+    write_at(&view, 0, "# 写给", cx);
+    wait(cx);
+    assert_eq!(files(&home), ["写给.md"]);
+    write_at(&view, "# 写给".len(), "自己看", cx);
+    let end = page(&view, cx).len();
+    write_at(&view, end, "写作最难的部分", cx);
+    wait(cx);
+    assert_eq!(files(&home), ["写给自己看.md"]);
+    let path = home.path().join("写给自己看.md");
+    assert_eq!(on_disk(&path), "# 写给自己看\n写作最难的部分");
+    view.read_with(cx, |v, _| assert_eq!(v.path(), Some(path.as_path())));
+    // Without a first line it keeps the name it has.
+    cx.dispatch_action(actions::SelectAll);
+    cx.dispatch_action(actions::Backspace);
+    wait(cx);
+    assert_eq!(files(&home), ["写给自己看.md"]);
+}
+
+#[gpui::test]
+fn a_new_piece_takes_nobody_elses_name(cx: &mut TestAppContext) {
+    let home = TempDir::new().unwrap();
+    fs::write(home.path().join("写作.md"), "别处写的").unwrap();
+    let (view, cx) = open_new(&home, cx);
+    write_at(&view, 0, "写作", cx);
+    wait(cx);
+    assert_eq!(files(&home), ["写作 2.md", "写作.md"]);
+    write_at(&view, 0, "再", cx);
+    wait(cx);
+    assert_eq!(files(&home), ["再写作.md", "写作.md"]);
+    assert_eq!(on_disk(&home.path().join("写作.md")), "别处写的");
+}
+
+#[gpui::test]
+fn closing_a_new_piece_saves_it_without_asking(cx: &mut TestAppContext) {
+    let home = TempDir::new().unwrap();
+    let (view, cx) = open_new(&home, cx);
+    assert!(may_close(&view, cx));
+    assert_eq!(files(&home), [""; 0]);
+    write_at(&view, 0, "写作", cx);
+    assert!(may_close(&view, cx));
+    assert!(!cx.did_prompt_for_new_path());
+    assert_eq!(files(&home), ["写作.md"]);
+}
+
+/// Other files, links and websites may know it by its name.
+#[gpui::test]
+fn only_a_new_piece_changes_its_name(cx: &mut TestAppContext) {
+    let (home, path) = piece("# 一篇");
+    let journal = Journal::new(Path::new("/nowhere"));
+    let (view, cx) = open_with(Some(&path), Some(home.path()), journal, cx);
+    write_at(&view, "# ".len(), "又", cx);
+    wait(cx);
+    assert_eq!(files(&home), ["一篇.md"]);
+    assert_eq!(on_disk(&path), "# 又一篇");
 }
 
 #[gpui::test]
