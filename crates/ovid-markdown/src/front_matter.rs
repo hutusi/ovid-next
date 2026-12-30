@@ -59,6 +59,25 @@ pub struct FrontMatter {
     pub close: Range<usize>,
 }
 
+/// What `front`, the text of some Front Matter, has after `key`: the rest of that
+/// line, and the lines below it.
+pub(crate) fn after_key<'a>(front: &'a str, kind: FrontMatterKind, key: &str) -> Option<&'a str> {
+    let mark = match kind {
+        FrontMatterKind::Yaml => ':',
+        FrontMatterKind::Toml => '=',
+    };
+    let mut start = 0;
+    for line in front.split_inclusive('\n') {
+        match line.split_once(mark) {
+            Some((name, _)) if name.trim_end() == key => {
+                return front.get(start + name.len() + 1..);
+            }
+            _ => start += line.len(),
+        }
+    }
+    None
+}
+
 /// The options that make pulldown-cmark read Front Matter. Never part of
 /// [`dialect_options`](crate::dialect_options).
 fn metadata_options() -> Options {

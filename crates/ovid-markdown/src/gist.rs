@@ -1,6 +1,6 @@
 //! What a list shows of a piece: its title, and how it goes on.
 
-use crate::front_matter::{front_matter, FrontMatterKind};
+use crate::front_matter::{after_key, front_matter, FrontMatterKind};
 use crate::tags::only_tags;
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 
@@ -63,14 +63,7 @@ fn lines(markdown: &str) -> Vec<String> {
 
 /// The title that front matter gives, if it is on one line.
 fn title_in(front: &str, kind: FrontMatterKind) -> Option<String> {
-    let mark = match kind {
-        FrontMatterKind::Yaml => ':',
-        FrontMatterKind::Toml => '=',
-    };
-    let value = front.lines().find_map(|line| {
-        let (key, value) = line.split_once(mark)?;
-        (key.trim_end() == "title").then(|| value.trim())
-    })?;
+    let value = after_key(front, kind, "title")?.lines().next()?.trim();
     let quoted = |quote: char| value.strip_prefix(quote)?.strip_suffix(quote);
     let title = match (quoted('"'), quoted('\'')) {
         (Some(title), _) => title.replace("\\\"", "\""),
