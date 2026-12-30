@@ -8,7 +8,7 @@ use ovid_app::welcome::WelcomeView;
 use ovid_app::windows;
 
 /// Start Ovid with its library in `folder`, and give the windows it opens.
-fn start(
+pub fn start(
     folder: Option<&Path>,
     journals: &Path,
     file: Option<PathBuf>,
@@ -35,7 +35,7 @@ pub fn library<'a>(
     enter(window, cx)
 }
 
-fn enter(
+pub fn enter(
     window: AnyWindowHandle,
     cx: &mut TestAppContext,
 ) -> (Entity<LibraryView>, &mut VisualTestContext) {

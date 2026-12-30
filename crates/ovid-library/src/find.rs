@@ -31,6 +31,19 @@ pub struct Line {
     pub text: String,
 }
 
+impl Line {
+    /// Where the words are in `text`, which is what the piece says now: in the
+    /// same line, wherever that is. None if it is gone.
+    pub fn place_in(&self, text: &str) -> Option<Range<usize>> {
+        let before = self.entry.text.get(..self.at.start)?;
+        let start = before.rfind('\n').map_or(0, |at| at + 1);
+        let line = self.entry.text.get(start..)?.lines().next()?;
+        let there = text.match_indices(line).map(|(at, _)| at);
+        let now = there.min_by_key(|at| at.abs_diff(start))?;
+        Some(now + self.at.start - start..now + self.at.end - start)
+    }
+}
+
 impl Query {
     /// The words in `text`. It fails only if they are far too long.
     pub fn new(text: &str) -> Result<Self, Error> {
@@ -217,6 +230,24 @@ mod tests {
             .unwrap()
             .lines(&pieces(&["一\n\na &amp; b"]), 9);
         assert_eq!(found[0].at.len(), "&amp;".len());
+    }
+
+    #[test]
+    fn the_place_goes_where_its_line_goes() {
+        let text = "一\n\n写作\n\n再写作\n\n写作";
+        let found = Query::new("写作").unwrap().lines(&pieces(&[text]), 9);
+        let last = &found[2];
+        for (now, there) in [
+            (text.to_owned(), Some(last.at.clone())),
+            (
+                format!("新{text}"),
+                Some(last.at.start + 3..last.at.end + 3),
+            ),
+            ("写作".to_owned(), Some(0..6)),
+            ("写".to_owned(), None),
+        ] {
+            assert_eq!(last.place_in(&now), there, "{now}");
+        }
     }
 
     #[test]

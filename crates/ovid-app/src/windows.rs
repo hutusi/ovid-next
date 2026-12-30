@@ -11,10 +11,10 @@ use gpui::{
     PathPromptOptions, Render, Task, TitlebarOptions, Window, WindowBounds, WindowOptions, px,
     size,
 };
+use ovid_library::find::Line;
 use ovid_library::folder::inside;
 use ovid_library::name::is_same;
 use ovid_text::journal::{self, Hold, Journal, Unsaved};
-use std::ops::Range;
 use std::path::PathBuf;
 
 /// Where the journals are.
@@ -165,16 +165,22 @@ pub fn open(file: PathBuf, cx: &mut App) -> Task<()> {
     open_piece(Some(file), journal, None, cx)
 }
 
-/// Show `file`, which is in the library, and select what is at `words`.
-pub fn open_at(file: PathBuf, words: Range<usize>, cx: &mut App) {
+/// Show the piece that `line` is in, and select the words there.
+pub fn open_at(line: &Line, cx: &mut App) {
+    let file = &line.entry.path;
     open(file.clone(), cx).detach();
     let mut pages = windows(cx)
         .into_iter()
         .filter_map(|(_, root)| root.page(cx));
-    let is_it = |page: &Entity<PieceView>| page.read(cx).path().is_some_and(|p| is_same(p, &file));
+    let is_it = |page: &Entity<PieceView>| page.read(cx).path().is_some_and(|p| is_same(p, file));
     if let Some(page) = pages.find(is_it) {
         let editor = page.read(cx).editor().clone();
-        editor.update(cx, |editor, cx| editor.select_range(words, cx));
+        editor.update(cx, |editor, cx| {
+            // The page may say something else than the file did.
+            if let Some(words) = line.place_in(&editor.text()) {
+                editor.select_range(words, cx);
+            }
+        });
     }
 }
 

@@ -360,10 +360,8 @@ impl LibraryView {
 
     fn go_to(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
         match choice {
-            Choice::Piece(path, None) => open(path, cx),
-            Choice::Piece(path, Some(words)) => {
-                cx.defer(move |cx| windows::open_at(path, words, cx));
-            }
+            Choice::Piece(path) => open(path, cx),
+            Choice::Line(line) => cx.defer(move |cx| windows::open_at(&line, cx)),
             Choice::Shelf(shelf) => self.choose(shelf, cx),
             Choice::Write(words) => {
                 self.show_new(window, cx);

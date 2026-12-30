@@ -14,7 +14,7 @@ use gpui::{
     Subscription, Window, div, point, px, rgba,
 };
 use gpui_kit::component::input::{Enter, Escape, Input, InputState, MoveDown, MoveUp};
-use ovid_library::find::Query;
+use ovid_library::find::{Line, Query};
 use ovid_library::folder::Entry;
 use ovid_library::shelf::Shelf;
 use rust_i18n::t;
@@ -31,8 +31,8 @@ const SHELVES: usize = 5;
 /// What the writer can choose.
 #[derive(Clone)]
 pub enum Choice {
-    /// A piece, and what to select in it.
-    Piece(PathBuf, Option<Range<usize>>),
+    Piece(PathBuf),
+    Line(Line),
     Shelf(Shelf),
     /// A new piece that begins with these words.
     Write(String),
@@ -42,7 +42,8 @@ pub enum Choice {
 impl PartialEq for Choice {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Piece(a, at), Self::Piece(b, there)) => a == b && at == there,
+            (Self::Piece(a), Self::Piece(b)) => a == b,
+            (Self::Line(a), Self::Line(b)) => a.entry.path == b.entry.path && a.at == b.at,
             (Self::Shelf(a), Self::Shelf(b)) => a == b,
             (Self::Write(a), Self::Write(b)) => a == b,
             (Self::Do(a), Self::Do(b)) => a.partial_eq(&**b),
@@ -154,7 +155,7 @@ impl Find {
         };
 
         let pieces = query.pieces(&self.entries, PIECES).into_iter().map(|e| {
-            let choice = Choice::Piece(e.path.clone(), None);
+            let choice = Choice::Piece(e.path.clone());
             row(e.name(), day(e.modified), choice)
         });
         let heading = match query.is_empty() {
@@ -165,8 +166,8 @@ impl Find {
 
         if !query.is_empty() {
             let lines = query.lines(&self.entries, LINES).into_iter().map(|line| {
-                let choice = Choice::Piece(line.entry.path.clone(), Some(line.at));
-                row(&line.text, line.entry.name().to_owned(), choice)
+                let beside = line.entry.name().to_owned();
+                row(&line.text, beside, Choice::Line(line.clone()))
             });
             add(&mut self.rows, &t!("find.lines"), lines);
 

@@ -1,6 +1,6 @@
 //! Find, over the library's window.
 
-use super::library::{folder_with, is_listed, library, page_and_name, shown};
+use super::library::{enter, folder_with, is_listed, library, page_and_name, shown, start};
 use super::*;
 use gpui_kit::component::input::InputState;
 use ovid_app::library::LibraryView;
@@ -268,6 +268,57 @@ fn the_button_ends_the_word_on_the_page(cx: &mut TestAppContext) {
     // The next word doesn't take the place of the letters.
     commit(&piece, "二", cx);
     assert_eq!(page(&piece, cx), "yi二甲");
+}
+
+/// Another app has changed the file since the library was looked at.
+#[gpui::test]
+fn only_the_words_that_were_found_are_selected(cx: &mut TestAppContext) {
+    let folder = folder_with(&[
+        ("a.md", "甲\n\nHere is needle."),
+        ("b.md", "乙\n\nHere is thread."),
+    ]);
+    let (view, cx) = find(&folder, cx);
+    for (file, words, now, found) in [
+        ("a.md", "needle", "甲\n\n早\n\nHere is needle.", "needle"),
+        ("b.md", "thread", "乙\n\n早\n\n早 早 早 早 早", ""),
+    ] {
+        cx.simulate_input(words);
+        fs::write(folder.path().join(file), now).unwrap();
+        cx.simulate_keystrokes("enter");
+        assert_eq!(page_and_name(&view, cx).0, now);
+        assert_eq!(selected(&view, cx), found);
+        cx.dispatch_action(Find);
+    }
+}
+
+#[gpui::test]
+fn words_are_found_in_a_window_of_its_own(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲\n\nHere is needle.")]);
+    let a = folder.path().join("a.md");
+    let window = start(None, Path::new("/nowhere"), Some(a), cx)[0];
+    let to = folder.path().to_owned();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        windows::handle_commands(cx);
+        windows::use_folder(to, cx);
+    });
+    cx.run_until_parked();
+    let piece = window.update(cx, |view, _, _| view.downcast::<PieceView>().unwrap());
+    let piece = piece.unwrap();
+    write_at(
+        &piece,
+        0,
+        "prefix",
+        &mut VisualTestContext::from_window(window, cx),
+    );
+    let (_, cx) = enter(cx.windows()[1], cx);
+    cx.dispatch_action(Find);
+    cx.simulate_input("needle");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let editor = piece.read_with(cx, |v, _| v.editor().clone());
+    let selected = editor.read_with(cx, |e, _| e.text().get(e.selection()).unwrap().to_owned());
+    assert_eq!(selected, "needle");
 }
 
 /// Whatever the page says that the file doesn't say yet.
