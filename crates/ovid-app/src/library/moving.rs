@@ -1,5 +1,5 @@
-//! What the writer does with the file of a piece: giving it another name, or
-//! moving it to another folder. All of it can be taken back.
+//! What the writer does with the file of a piece: giving it another name, moving it
+//! to another folder, or to the Trash. All of it can be taken back.
 
 use super::{LIST, LibraryView, Row, has_room};
 use crate::ask::{About, Answer, Ask};
@@ -7,6 +7,7 @@ use crate::piece::PieceView;
 use crate::settings::Settings;
 use crate::shelves;
 use crate::theme::Theme;
+use crate::trash::Trash;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, DismissEvent, Div, Entity, FontWeight, InteractiveElement as _,
@@ -16,6 +17,7 @@ use gpui::{
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use ovid_library::name::{move_file, stem};
 use rust_i18n::t;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -29,10 +31,11 @@ pub(super) struct Notice {
     _until: Task<()>,
 }
 
-#[derive(Clone)]
 struct Undo {
     now: PathBuf,
     before: PathBuf,
+    /// What was on the page until it went to the Trash.
+    piece: Option<Entity<PieceView>>,
 }
 
 type Command = fn(&mut LibraryView, &Row, Point<Pixels>, &mut Window, &mut Context<LibraryView>);
@@ -86,6 +89,10 @@ impl LibraryView {
                     cx.reveal_path(&file);
                 }
             }))
+            .separator()
+            .item(item("trash", |view, row, _, window, cx| {
+                view.trash(row, window, cx);
+            }))
     }
 
     /// Ask for a new name for the piece on the page.
@@ -98,6 +105,11 @@ impl LibraryView {
     pub fn move_piece(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (row, at) = (Row::Open(self.shown.clone()), self.top_of_page(window, cx));
         self.ask_folder(&row, at, window, cx);
+    }
+
+    /// Put the piece on the page in the Trash.
+    pub fn trash_piece(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.trash(&Row::Open(self.shown.clone()), window, cx);
     }
 
     fn top_of_page(&self, window: &Window, cx: &Context<Self>) -> Point<Pixels> {
@@ -159,6 +171,7 @@ impl LibraryView {
                 let undo = Undo {
                     now: to,
                     before: file.clone(),
+                    piece: None,
                 };
                 this.say(says.into_owned(), Some(undo), cx);
             }
@@ -167,6 +180,32 @@ impl LibraryView {
         self.find = None;
         self.ask = Some(ask);
         cx.notify();
+    }
+
+    fn trash(&mut self, row: &Row, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(file) = self.file_of(row, window, cx) else {
+            return;
+        };
+        let name = row.name(cx);
+        let now = match cx.global::<Trash>().put(&file) {
+            Ok(now) => now,
+            Err(e) => return self.say_failed(&name, &e, cx),
+        };
+        let piece = self.open_at(&file, cx);
+        let shown = piece.clone().filter(|piece| *piece == self.shown);
+        if shown.is_some() {
+            let new = self.new_piece(window, cx);
+            self.show(new, window, cx);
+        }
+        self.open.retain(|open| Some(open) != piece.as_ref());
+        self.look(cx);
+        let undo = Undo {
+            now,
+            before: file,
+            piece: shown,
+        };
+        let says = t!("pieces.trashed", name = name);
+        self.say(says.into_owned(), Some(undo), cx);
     }
 
     /// The file of a row, with everything in it. None if there is none, or if the
@@ -228,11 +267,15 @@ impl LibraryView {
                 Some(to)
             }
             Err(e) => {
-                let says = t!("pieces.failed", name = stem(from), why = e);
-                self.say(says.into_owned(), None, cx);
+                self.say_failed(&stem(from), &e, cx);
                 None
             }
         }
+    }
+
+    fn say_failed(&mut self, name: &str, why: &io::Error, cx: &mut Context<Self>) {
+        let says = t!("pieces.failed", name = name, why = why);
+        self.say(says.into_owned(), None, cx);
     }
 
     fn say(&mut self, says: String, undo: Option<Undo>, cx: &mut Context<Self>) {
@@ -252,8 +295,12 @@ impl LibraryView {
 
     fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
-        if let Some(undo) = self.notice.take().and_then(|notice| notice.undo) {
-            self.put(&undo.now, &undo.before, window, cx);
+        if let Some(undo) = self.notice.take().and_then(|notice| notice.undo)
+            && let Some(back) = self.put(&undo.now, &undo.before, window, cx)
+            && let Some(piece) = undo.piece
+        {
+            piece.update(cx, |piece, cx| piece.moved_to(back, cx));
+            self.show(piece, window, cx);
         }
     }
 

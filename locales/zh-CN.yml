@@ -5,6 +5,7 @@ menu:
   save: 保存
   rename: 重新命名…
   move: 移到文件夹…
+  trash: 移到废纸篓
   folder: 写作文件夹…
   edit: 编辑
   undo: 撤销
@@ -38,8 +39,10 @@ pieces:
   move: 移到文件夹
   rename: 重新命名
   finder: 在访达中显示
+  trash: 移到废纸篓
   renamed: "文件现在叫“%{name}”"
   moved: "“%{name}”已移到 %{folder}"
+  trashed: "“%{name}”已移到废纸篓"
   failed: "没能移动“%{name}”：%{why}"
   undo: 撤销
 ask:

@@ -79,7 +79,8 @@ Change them in the same commit as the code.
   no opening quote or bracket at the end of one.
 - **Nothing runs when nobody is writing.** The caret stops blinking after a
   while; there are no polling timers.
-- Tests write only to temporary folders, never to real writing.
+- Tests write only to temporary folders, never to real writing, and put nothing in
+  the Mac's Trash: `Trash::Folder` stands in for it.
 - Every text on screen is in both `locales/en.yml` and `locales/zh-CN.yml`.
 - Dependencies are permissive or MPL-2.0; `deny.toml` checks it.
 - `gpui`, `gpui_platform` and `gpui-kit` are pinned exactly. Upgrade them

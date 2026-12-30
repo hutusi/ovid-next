@@ -309,12 +309,14 @@ impl LibraryView {
         self.choose(shelf, cx);
         let piece = match self.shown.read(cx).is_blank(cx) {
             true => self.shown.clone(),
-            false => {
-                let journal = Journal::new(&self.journals);
-                piece(None, self.home(), journal, window, cx)
-            }
+            false => self.new_piece(window, cx),
         };
         self.show(piece, window, cx);
+    }
+
+    fn new_piece(&self, window: &mut Window, cx: &mut Context<Self>) -> Entity<PieceView> {
+        let journal = Journal::new(&self.journals);
+        piece(None, self.home(), journal, window, cx)
     }
 
     fn show(&mut self, piece: Entity<PieceView>, window: &mut Window, cx: &mut Context<Self>) {

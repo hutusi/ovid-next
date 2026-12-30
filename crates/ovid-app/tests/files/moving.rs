@@ -1,18 +1,24 @@
-//! Renaming pieces, and moving them to other folders.
+//! Renaming pieces, and moving them to other folders and to the Trash.
 
 use super::library::{folder_with, is_listed, library, page_and_name, shown};
 use super::*;
 use gpui::{Action as _, Modifiers, MouseButton};
 use ovid_app::library::LibraryView;
-use ovid_app::{MoveToFolder, Rename, bind_keys, windows};
+use ovid_app::trash::Trash;
+use ovid_app::{MoveToFolder, MoveToTrash, Rename, bind_keys, windows};
 
-fn start<'a>(
+/// Hidden, and so not in the library.
+pub const TRASH: &str = ".Trash";
+
+pub fn start<'a>(
     folder: &TempDir,
     cx: &'a mut TestAppContext,
 ) -> (Entity<LibraryView>, &'a mut VisualTestContext) {
     cx.update(gpui_kit::init);
     cx.update(bind_keys);
     cx.update(windows::handle_commands);
+    let trash = Trash::Folder(folder.path().join(TRASH));
+    cx.update(|cx| cx.set_global(trash));
     library(folder, cx)
 }
 
@@ -177,6 +183,79 @@ fn what_cannot_be_moved_is_said(cx: &mut TestAppContext) {
     cx.executor().advance_clock(Duration::from_secs(11));
     assert!(!is_there("notice", cx));
     assert!(shown(&view, cx).read_with(cx, |v, cx| v.is_blank(cx)));
+}
+
+#[gpui::test]
+fn a_piece_goes_to_the_trash_and_comes_back(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲"), ("文章/b.md", "乙")]);
+    let (b, trashed) = (
+        folder.path().join("文章/b.md"),
+        folder.path().join(TRASH).join("b.md"),
+    );
+    let (view, cx) = start(&folder, cx);
+    press("甲", cx);
+    in_menu("乙", "trash", cx);
+    assert!(!b.exists() && !is_listed("乙", cx));
+    assert_eq!(on_disk(&trashed), "乙");
+    // The page is still the other piece, and stays when this one comes back.
+    press("undo", cx);
+    assert_eq!(on_disk(&b), "乙");
+    assert!(is_listed("乙", cx));
+    assert_eq!(page_and_name(&view, cx).0, "甲");
+}
+
+#[gpui::test]
+fn what_is_on_the_page_goes_to_the_trash(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲"), ("b.md", "乙")]);
+    let (a, trashed) = (
+        folder.path().join("a.md"),
+        folder.path().join(TRASH).join("a.md"),
+    );
+    let (view, cx) = start(&folder, cx);
+    press("甲", cx);
+    commit(&shown(&view, cx), "我", cx);
+    at_once(cx, vec![Save.boxed_clone(), MoveToTrash.boxed_clone()]);
+    cx.run_until_parked();
+    assert_eq!(on_disk(&trashed), "我甲");
+    assert!(!a.exists());
+    // What is written next is another piece.
+    assert!(shown(&view, cx).read_with(cx, |v, cx| v.is_blank(cx)));
+    cx.simulate_input("新");
+    // Another app has put something in its place.
+    fs::write(&a, "别处").unwrap();
+    press("undo", cx);
+    let back = folder.path().join("a 2.md");
+    assert_eq!(page_and_name(&view, cx), ("我甲".into(), "a 2".into()));
+    // With everything that could be undone before.
+    cx.dispatch_action(actions::Undo);
+    wait(cx);
+    assert_eq!(on_disk(&back), "甲");
+    assert_eq!(on_disk(&a), "别处");
+    let there = [TRASH, "a 2.md", "a.md", "b.md", "新.md"];
+    assert_eq!(files(&folder), there);
+}
+
+#[gpui::test]
+fn only_a_file_goes_to_the_trash(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let (view, cx) = start(&folder, cx);
+    // An empty page is none, and nor is a piece that needs the writer.
+    cx.dispatch_action(MoveToTrash);
+    assert!(!is_there("notice", cx));
+    press("甲", cx);
+    commit(&shown(&view, cx), "我", cx);
+    fs::write(folder.path().join("a.md"), "别处").unwrap();
+    cx.dispatch_action(MoveToTrash);
+    assert!(is_there("keep_mine", cx) && !is_there("notice", cx));
+    assert_eq!(page_and_name(&view, cx).0, "我甲");
+    press("keep_mine", cx);
+    // It stays on its page if there is no way into the Trash.
+    allow(folder.path(), false);
+    cx.dispatch_action(MoveToTrash);
+    assert!(is_there("notice", cx) && !is_there("undo", cx));
+    assert_eq!(page_and_name(&view, cx).0, "我甲");
+    allow(folder.path(), true);
+    assert_eq!(on_disk(&folder.path().join("a.md")), "我甲");
 }
 
 /// The panel and an input method both use Return and Escape.

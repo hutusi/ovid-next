@@ -10,6 +10,7 @@ use ovid_app::library::LibraryView;
 use ovid_app::piece::PieceView;
 use ovid_app::settings;
 use ovid_app::theme::Appearance::{self, Dark, Light};
+use ovid_app::trash::Trash;
 use ovid_app::welcome::WelcomeView;
 use ovid_app::{fonts, speak};
 use ovid_editor::actions;
@@ -91,8 +92,9 @@ fn main() -> anyhow::Result<()> {
         ("rename", Light, "en"),
         ("folder", Light, "en"),
         ("folder-dark", Dark, "zh-CN"),
-        // This moves a file, so it comes last.
+        // These move files, so they come last.
         ("moved", Light, "en"),
+        ("trashed", Dark, "zh-CN"),
     ] {
         if !pictures.wants(name) {
             continue;
@@ -294,6 +296,7 @@ impl Pictures {
     fn moving(&self, name: &str, appearance: Appearance, language: &str) -> anyhow::Result<()> {
         let mut cx = Self::start(appearance, language);
         cx.update(ovid_app::bind_keys);
+        cx.update(|cx| cx.set_global(Trash::Folder(self.folder.join("trash"))));
         let window = self.open_library(1280., &mut cx)?;
         let anywhere = window.into();
         if name.starts_with("menu") {
@@ -309,6 +312,7 @@ impl Pictures {
         } else {
             window.update(&mut cx, |view, window, cx| match name {
                 "rename" => view.rename(window, cx),
+                "trashed" => view.trash_piece(window, cx),
                 _ => view.move_piece(window, cx),
             })?;
         }

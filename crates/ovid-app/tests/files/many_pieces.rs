@@ -1,11 +1,12 @@
 //! Several pieces in the library, in any order: no words are ever lost.
 
 use super::any_order::own_character;
-use super::library::{folder_with, library};
+use super::library::folder_with;
+use super::moving::{TRASH, start};
 use super::*;
 use gpui::Action;
 use ovid_app::library::LibraryView;
-use ovid_app::{Find, MoveToFolder, New, Rename, bind_keys, windows};
+use ovid_app::{Find, MoveToFolder, MoveToTrash, New, Rename, windows};
 use ovid_library::folder::look;
 use ovid_library::shelf::Shelf;
 use proptest::prelude::*;
@@ -27,6 +28,7 @@ enum Step {
     /// folders.
     Rename(&'static str),
     Move(&'static str),
+    Trash,
     TakeBack,
     /// Every word is a character that only this step has.
     Type,
@@ -55,7 +57,8 @@ fn step() -> impl Strategy<Value = Step> {
             .prop_map(|(old, moved)| Step::Find(old, moved)),
         2 => prop::sample::select(vec!["a", "c"]).prop_map(Step::Rename),
         2 => prop::sample::select(vec!["文章", "随笔", ""]).prop_map(Step::Move),
-        2 => Just(Step::TakeBack),
+        1 => Just(Step::Trash),
+        3 => Just(Step::TakeBack),
         6 => Just(Step::Type),
         2 => Just(Step::Compose),
         1 => Just(Step::Accept),
@@ -83,12 +86,18 @@ struct Model {
     unfinished: Option<char>,
 }
 
+fn paths(folder: &Path) -> Vec<PathBuf> {
+    let all = look(folder, &[]).entries.into_iter();
+    let mut paths: Vec<_> = all.map(|entry| entry.path.clone()).collect();
+    paths.sort();
+    paths
+}
+
 impl Model {
-    fn paths(&self) -> Vec<PathBuf> {
-        let all = look(self.folder.path(), &[]).entries.into_iter();
-        let mut paths: Vec<_> = all.map(|entry| entry.path.clone()).collect();
-        paths.sort();
-        paths
+    /// One of the files, unless all of them are in the Trash.
+    fn path(&self, n: usize) -> Option<PathBuf> {
+        let paths = paths(self.folder.path());
+        paths.get(n.checked_rem(paths.len())?).cloned()
     }
 
     fn shown(&mut self) -> Entity<PieceView> {
@@ -146,10 +155,8 @@ impl Model {
         assert_eq!(is_open, !composing);
         if is_open {
             self.cx.simulate_input(&word.to_string());
-            if let Some(n) = moved {
-                let paths = self.paths();
-                let path = &paths[n % paths.len()];
-                fs::write(path, format!("\n\n{}", on_disk(path))).unwrap();
+            if let Some(path) = moved.and_then(|n| self.path(n)) {
+                fs::write(&path, format!("\n\n{}", on_disk(&path))).unwrap();
             }
             self.cx.simulate_keystrokes("enter");
             let is_new = |v: &PieceView, _: &gpui::App| v.path().is_none();
@@ -199,7 +206,9 @@ impl Model {
     }
 
     fn check(&mut self, closes: bool) -> Result<(), TestCaseError> {
-        let on_disk: String = self.paths().iter().map(|path| on_disk(path)).collect();
+        let folder = self.folder.path();
+        let files = paths(folder).into_iter().chain(paths(&folder.join(TRASH)));
+        let on_disk: String = files.map(|path| on_disk(&path)).collect();
         let pages = self.pages();
         for word in &self.words {
             let kept = on_disk.contains(*word) || !closes && pages.contains(*word);
@@ -231,10 +240,7 @@ fn no_words_are_lost_between_pieces() {
 fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
     let folder = folder_with(&[("a.md", "题\n\n甲 甲"), ("文章/b.md", "乙 #写作")]);
     let mut single = TestAppContext::single();
-    single.update(gpui_kit::init);
-    single.update(bind_keys);
-    single.update(windows::handle_commands);
-    let (view, cx) = library(&folder, &mut single);
+    let (view, cx) = start(&folder, &mut single);
     let mut model = Model {
         folder,
         view,
@@ -247,7 +253,6 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
         let name = format!("{step:?}");
         let word = own_character(n);
         let mut closes = false;
-        let paths = model.paths();
         match step {
             Step::New => model.cx.dispatch_action(New),
             Step::Choose(n) => {
@@ -262,17 +267,20 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
                     .update(&mut model.cx, |v, cx| v.choose(shelf, cx));
             }
             Step::Open(n) => {
-                let path = paths[n % paths.len()].clone();
-                let open = |cx: &mut gpui::App| windows::open(path, cx).detach();
-                model.cx.update(|_, cx| cx.defer(open));
-                model.end_word();
+                if let Some(path) = model.path(n) {
+                    let open = |cx: &mut gpui::App| windows::open(path, cx).detach();
+                    model.cx.update(|_, cx| cx.defer(open));
+                    model.end_word();
+                }
             }
             Step::Find(old, moved) => model.find(old.unwrap_or(word), word, moved),
             Step::Rename(name) => model.ask(Rename, name),
             Step::Move(folder) => model.ask(MoveToFolder, folder),
+            Step::Trash => at_once(&mut model.cx, vec![MoveToTrash.boxed_clone()]),
             Step::TakeBack => {
                 if model.cx.debug_bounds("undo").is_some() {
                     press_at_once("undo", &mut model.cx);
+                    model.end_word();
                 }
             }
             Step::Type => {
@@ -301,10 +309,11 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
             Step::Pass(ms) => model.cx.executor().advance_clock(Duration::from_millis(ms)),
             Step::DiskFails(fails) => model.allow(!fails),
             Step::Write(n) => {
-                let path = &paths[n % paths.len()];
-                model.give_up(&on_disk(path));
-                fs::write(path, word.to_string()).unwrap();
-                model.words.insert(word);
+                if let Some(path) = model.path(n) {
+                    model.give_up(&on_disk(&path));
+                    fs::write(path, word.to_string()).unwrap();
+                    model.words.insert(word);
+                }
             }
             Step::Look => model.view.update(&mut model.cx, |v, cx| v.look(cx)),
             Step::Close => closes = model.close(),

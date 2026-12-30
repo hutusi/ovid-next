@@ -5,6 +5,7 @@ menu:
   save: Save
   rename: Rename…
   move: Move to a Folder…
+  trash: Move to Trash
   folder: Writing Folder…
   edit: Edit
   undo: Undo
@@ -38,8 +39,10 @@ pieces:
   move: Move to a folder
   rename: Rename
   finder: Show in Finder
+  trash: Move to Trash
   renamed: "The file is now called “%{name}”"
   moved: "“%{name}” is now in %{folder}"
+  trashed: "“%{name}” is in the Trash"
   failed: "Couldn’t move “%{name}”: %{why}"
   undo: Undo
 ask:

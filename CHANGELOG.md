@@ -28,6 +28,8 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
   taken gets a number, a new folder is made if you type one, and Undo takes it
   back for ten seconds. Nothing in the text changes, so links and pictures that a
   piece finds from its own folder have to be put right by hand.
+- **Move a piece to the Trash**, in the same menus. It is the Mac's own Trash, and
+  Undo takes the piece out again for ten seconds.
 - **Files from anywhere else** open in a window of their own. A file that is
   opened and saved without a change keeps every byte.
 - **Writing in Chinese**: input methods work in the page, no comma or closing

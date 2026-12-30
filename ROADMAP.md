@@ -13,7 +13,7 @@ a crash. Still to come:
   they are there
 - Focus, with everything but the current paragraph dimmed
 - Find and replace, an insert menu, information about a piece
-- Earlier versions, and Trash with Undo
+- Earlier versions
 - Images, shown and pasted. They go along when a piece moves to another folder.
   Code, tables and formulas as text
 - Preferences

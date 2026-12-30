@@ -8,6 +8,7 @@ pub mod piece;
 pub mod settings;
 mod shelves;
 pub mod theme;
+pub mod trash;
 pub mod welcome;
 pub mod windows;
 
@@ -16,12 +17,22 @@ use library::LibraryView;
 use rust_i18n::t;
 use settings::Settings;
 use std::path::PathBuf;
+use trash::Trash;
 
 rust_i18n::i18n!("../../locales", fallback = "en");
 
 gpui::actions!(
     ovid,
-    [Quit, New, Open, Rename, MoveToFolder, Find, ChooseFolder]
+    [
+        Quit,
+        New,
+        Open,
+        Rename,
+        MoveToFolder,
+        MoveToTrash,
+        Find,
+        ChooseFolder
+    ]
 );
 
 /// Have the interface in one of the languages in `locales`.
@@ -46,6 +57,7 @@ pub fn run() {
             fonts::load(cx);
             bind_keys(cx);
             cx.set_global(Settings::read(support().join("settings.json")));
+            cx.set_global(Trash::Mac);
             settings::handle_changes(cx);
             windows::handle_quitting(cx);
             windows::handle_commands(cx);
@@ -104,6 +116,7 @@ fn set_menus(cx: &App) {
                 MenuItem::separator(),
                 MenuItem::action(t!("menu.rename"), Rename),
                 MenuItem::action(t!("menu.move"), MoveToFolder),
+                MenuItem::action(t!("menu.trash"), MoveToTrash),
                 MenuItem::separator(),
                 MenuItem::action(t!("menu.folder"), ChooseFolder),
             ],

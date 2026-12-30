@@ -5,7 +5,7 @@ use crate::piece::PieceView;
 use crate::settings::{self, Settings};
 use crate::theme::MAC_BUTTONS_AT;
 use crate::welcome::WelcomeView;
-use crate::{ChooseFolder, Find, MoveToFolder, New, Open, Quit, Rename};
+use crate::{ChooseFolder, Find, MoveToFolder, MoveToTrash, New, Open, Quit, Rename};
 use gpui::{
     AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Focusable as _,
     Global, PathPromptOptions, Render, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
@@ -391,6 +391,7 @@ pub fn handle_commands(cx: &mut App) {
     cx.on_action(|_: &ChooseFolder, cx| command(choose_folder, cx));
     cx.on_action(|_: &Rename, cx| command(|cx| in_front(LibraryView::rename, cx), cx));
     cx.on_action(|_: &MoveToFolder, cx| command(|cx| in_front(LibraryView::move_piece, cx), cx));
+    cx.on_action(|_: &MoveToTrash, cx| command(|cx| in_front(LibraryView::trash_piece, cx), cx));
 }
 
 /// Do something in the library, if that is the window in front.
