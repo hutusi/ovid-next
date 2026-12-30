@@ -19,8 +19,8 @@ enum Step {
     Choose(usize),
     /// Show one of the files there are.
     Open(usize),
-    /// Go to the first thing that Find finds, or begin a piece with the word if
-    /// there is none.
+    /// Go to the first thing that Find finds, and if that is a word, write another
+    /// one over it. If there is nothing, begin a piece with the word.
     Find(Option<char>),
     /// Every word is a character that only this step has.
     Type,
@@ -118,7 +118,7 @@ impl Model {
         closes
     }
 
-    fn find(&mut self, word: char) {
+    fn find(&mut self, word: char, other: char) {
         // Two new pieces that begin the same can want the same name.
         if self.begun.contains(&word) {
             return;
@@ -135,6 +135,17 @@ impl Model {
             if self.shown().read_with(&self.cx, is_new) {
                 self.words.insert(word);
                 self.begun.insert(word);
+                return;
+            }
+            let editor = self.shown().read_with(&self.cx, |v, _| v.editor().clone());
+            let selected = editor.read_with(&self.cx, |e, _| {
+                e.text().get(e.selection()).unwrap_or_default().to_owned()
+            });
+            if !selected.is_empty() {
+                assert_eq!(selected, word.to_string());
+                commit(&self.shown(), &other.to_string(), &mut self.cx);
+                self.give_up(&selected);
+                self.words.insert(other);
             }
         }
     }
@@ -184,7 +195,7 @@ fn no_words_are_lost_between_pieces() {
 }
 
 fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
-    let folder = folder_with(&[("a.md", "甲"), ("文章/b.md", "乙 #写作")]);
+    let folder = folder_with(&[("a.md", "题\n\n甲 甲"), ("文章/b.md", "乙 #写作")]);
     let mut single = TestAppContext::single();
     single.update(gpui_kit::init);
     single.update(windows::handle_commands);
@@ -222,7 +233,7 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
                 let open = |cx: &mut gpui::App| windows::open(path, cx).detach();
                 model.cx.update(|_, cx| cx.defer(open));
             }
-            Step::Find(old) => model.find(old.unwrap_or(word)),
+            Step::Find(old) => model.find(old.unwrap_or(word), word),
             Step::Type => {
                 commit(&model.shown(), &word.to_string(), &mut model.cx);
                 model.words.insert(word);
