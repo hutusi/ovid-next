@@ -112,14 +112,17 @@ impl Model {
         self.give_up(&gone);
     }
 
-    /// Close the window, or show a piece that needs the writer. Like a click in
-    /// the list, that ends the word.
-    fn close(&mut self) -> bool {
-        let page = self.shown();
-        let closes = self.cx.simulate_close();
-        if self.shown() != page {
-            self.unfinished = None;
+    /// If the input method has been left, what it was showing is text now.
+    fn end_word(&mut self) {
+        if !self.view.read_with(&self.cx, LibraryView::is_composing) {
+            self.words.extend(self.unfinished.take());
         }
+    }
+
+    /// Close the window, or show a piece that needs the writer.
+    fn close(&mut self) -> bool {
+        let closes = self.cx.simulate_close();
+        self.end_word();
         closes
     }
 
@@ -237,11 +240,10 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
                     .update(&mut model.cx, |v, cx| v.choose(shelf, cx));
             }
             Step::Open(n) => {
-                // Like a click, this ends the word.
-                model.unfinished = None;
                 let path = paths[n % paths.len()].clone();
                 let open = |cx: &mut gpui::App| windows::open(path, cx).detach();
                 model.cx.update(|_, cx| cx.defer(open));
+                model.end_word();
             }
             Step::Find(old, moved) => model.find(old.unwrap_or(word), word, moved),
             Step::Type => {
@@ -254,11 +256,11 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
                 model.unfinished = Some(word);
             }
             Step::Accept => {
-                model.unfinished = None;
                 let editor = model
                     .shown()
                     .read_with(&model.cx, |v, _| v.editor().clone());
                 editor.update_in(&mut model.cx, |e, window, cx| e.unmark_text(window, cx));
+                model.end_word();
             }
             Step::Undo => model.undo(),
             Step::Save => at_once(&mut model.cx, vec![Save.boxed_clone()]),
