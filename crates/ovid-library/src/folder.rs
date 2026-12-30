@@ -52,8 +52,10 @@ fn entry(path: PathBuf, metadata: &Metadata, known: Option<&Arc<Entry>>) -> Opti
         return Some(known.clone());
     }
     let bytes = fs::read(&path).ok()?;
+    // Some apps on Windows put this mark first. It isn't text.
+    let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
     Some(Arc::new(Entry {
-        gist: gist(&String::from_utf8_lossy(&bytes)),
+        gist: gist(&String::from_utf8_lossy(text)),
         path,
         modified,
         size,
@@ -167,6 +169,16 @@ mod tests {
         assert!(!Arc::ptr_eq(&after[0], &before[1]));
         fs::remove_file(b).unwrap();
         assert_eq!(titles(&look(folder.path(), &after)), ["三"]);
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_not_text() {
+        let folder = TempDir::new().unwrap();
+        let path = folder.path().join("一.md");
+        write(&path, "\u{feff}---\ntitle: 一\n---\n第一篇", 1);
+        let entries = look(folder.path(), &[]);
+        assert_eq!(titles(&entries), ["一"]);
+        assert_eq!(entries[0].gist.preview, "第一篇");
     }
 
     #[test]
