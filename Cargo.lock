@@ -5034,6 +5034,7 @@ dependencies = [
  "gpui-kit",
  "gpui_platform",
  "image",
+ "jiff 1.1.1",
  "ovid-editor",
  "ovid-library",
  "ovid-markdown",

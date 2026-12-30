@@ -11,6 +11,10 @@ gpui::actions!(ovid, [MatchMac, Light, Dark, Bigger, Smaller]);
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Where the writer keeps their pieces, once they have said so.
+    pub folder: Option<PathBuf>,
+    /// The piece in it that was on the page last.
+    pub last: Option<PathBuf>,
     pub appearance: Appearance,
     pub text_size: f32,
     /// Where they are kept. Without it, only until Ovid ends.
@@ -21,6 +25,8 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            folder: None,
+            last: None,
             appearance: Appearance::default(),
             text_size: 18.0,
             file: None,

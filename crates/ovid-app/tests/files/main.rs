@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod any_order;
+mod library;
 
 use gpui::{
     ClipboardItem, Entity, EntityInputHandler as _, KeyBinding, TestAppContext, VisualTestContext,
@@ -517,7 +518,7 @@ fn a_place_that_does_not_work_can_be_changed(cx: &mut TestAppContext) {
 fn quit_key(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.bind_keys([KeyBinding::new("cmd-q", ovid_app::Quit, None)]);
-        ovid_app::handle_quitting(cx);
+        ovid_app::windows::handle_quitting(cx);
     });
 }
 

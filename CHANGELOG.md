@@ -9,15 +9,21 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
 
 ### Added
 
-- **One window for one Markdown file**: open it, write, and close it. A file that
-  is opened and saved without a change keeps every byte.
+- **A library**: Ovid opens on a folder of yours, with a list of everything in it
+  beside the page, the latest first. It shows what other apps change there as it
+  happens. The first time, Ovid asks which folder that is, or makes a new one.
+- **New pieces need no name**: ⌘N gives an empty page. Its file is named after
+  the first line as soon as there are words, and the name follows that line until
+  the piece is closed. Files that were there before keep their names.
+- **Files from anywhere else** open in a window of their own. A file that is
+  opened and saved without a change keeps every byte.
 - **Writing in Chinese**: input methods work in the page, no comma or closing
   quote starts a row, and quotes and dashes follow the language around them.
   Double-click selects a word, in Chinese too.
 - **Markdown stays out of the way**: the marks of headings and quotes sit in the
   margin, and other marks show only where the caret is. ⌘B and ⌘I make text bold
   and italic, and leave code alone. Enter goes on with a list or a quote.
-- **Saving by itself**, once a piece has a file: a second after the last key,
+- **Saving by itself**: a second after the last key,
   and at least every five while writing goes on. A window with unsaved words
   doesn't close.
 - **Words survive a crash**: what wasn't saved is back the next time Ovid opens,

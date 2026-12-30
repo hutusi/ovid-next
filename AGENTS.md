@@ -7,15 +7,16 @@ in `../ovid-claude`: read it, never change it.
 ## Commands
 
 ```sh
-cargo run -p ovid-app -- piece.md           # the app, on one file
+cargo run -p ovid-app                       # the app, on the library
+cargo run -p ovid-app -- piece.md           # or on one file
 cargo test --workspace                      # always the whole workspace, see below
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check licenses bans sources
 
-# What it looks like, without a window
-cargo run -p ovid-app --example shots -- <folder>
-# How long a key takes in a 100,000-字 piece
+# What it looks like, without a window: all pictures, or those with these names
+cargo run -p ovid-app --example shots -- <folder> [names]
+# How long a key takes in a 100,000-字 piece, among 5,000 others
 cargo run --release -p ovid-app --example speed
 # Real writing must come back byte for byte; works on a copy
 OVID_CORPUS=<folder> cargo test -p ovid-app --test files -- --ignored
@@ -57,7 +58,7 @@ Change them in the same commit as the code.
   known to have worked: `Editor::begin_save` gives the text together with the
   state it is, and only that state is then saved. Only one save is under way at
   a time. A window with unsaved words doesn't close, and one that can't be
-  asked counts as having some. Whatever isn't in the file is in the window's
+  asked counts as having some. Whatever isn't in the file is in the piece's
   journal: call `PieceView::keep` wherever that changes.
 - **What an input method commits is only text.** No Markdown rule, shortcut or
   automatic edit may act on it. What it shows before that isn't text at all:

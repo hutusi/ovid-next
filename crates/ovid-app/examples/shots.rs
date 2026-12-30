@@ -1,57 +1,166 @@
 //! Draw the app without a window on screen, and save what it looks like:
-//! `cargo run -p ovid-app --example shots -- <folder>`.
+//! `cargo run -p ovid-app --example shots -- <folder> [names]`.
 
 use anyhow::Context as _;
 use gpui::{
-    AppContext as _, EntityInputHandler as _, Focusable as _, HeadlessAppContext, px, size,
+    AnyWindowHandle, AppContext as _, EntityInputHandler as _, Focusable as _, HeadlessAppContext,
+    px, size,
 };
-use ovid_app::fonts;
+use ovid_app::library::LibraryView;
 use ovid_app::piece::PieceView;
 use ovid_app::settings;
-use ovid_app::theme::Appearance;
+use ovid_app::theme::Appearance::{self, Dark, Light};
+use ovid_app::welcome::WelcomeView;
+use ovid_app::{fonts, speak};
 use ovid_editor::actions;
 use ovid_text::journal::Journal;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+const OURS: &str = "写给自己看.md";
+const ENGLISH: &str = "The Pragmatic Writer.md";
 
 fn main() -> anyhow::Result<()> {
     let folder = std::env::args_os().nth(1).filter(|f| !f.is_empty());
     let folder = PathBuf::from(folder.context("say which folder to save the pictures in")?);
     std::fs::create_dir_all(&folder)?;
-    let samples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("samples");
-    let text_system = gpui_platform::current_platform(true).text_system();
-    let state = |name: &str| match name {
-        "composing" => ("所以我更愿意", "xian xie"),
-        "selected" => ("它还不知道", ""),
-        _ => ("", ""),
+    let pictures = Pictures {
+        samples: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("samples"),
+        library: a_library(&folder)?,
+        folder,
+        names: std::env::args().skip(2).collect(),
     };
     for (name, sample, appearance, wide) in [
-        ("composing", "写给自己看.md", Appearance::Light, 960.),
-        ("selected", "写给自己看.md", Appearance::Dark, 960.),
-        ("light", "写给自己看.md", Appearance::Light, 960.),
-        ("dark", "写给自己看.md", Appearance::Dark, 960.),
-        ("rich", "一切.md", Appearance::Light, 960.),
-        ("rich-dark", "一切.md", Appearance::Dark, 960.),
-        ("narrow", "写给自己看.md", Appearance::Light, 460.),
-        (
-            "english",
-            "The Pragmatic Writer.md",
-            Appearance::Light,
-            960.,
-        ),
+        ("light", OURS, Light, 960.),
+        ("dark", OURS, Dark, 960.),
+        ("rich", "一切.md", Light, 960.),
+        ("rich-dark", "一切.md", Dark, 960.),
+        ("narrow", OURS, Light, 460.),
+        ("english", ENGLISH, Light, 960.),
     ] {
+        if !pictures.wants(name) {
+            continue;
+        }
+        pictures.piece(name, sample, appearance, wide)?;
+    }
+    if pictures.wants("composing") {
+        pictures.composing()?;
+    }
+    if pictures.wants("selected") {
+        pictures.selected()?;
+    }
+    for (name, appearance, language, wide) in [
+        ("library", Light, "en", 1280.),
+        ("library-dark", Dark, "zh-CN", 1280.),
+        ("library-narrow", Light, "en", 700.),
+    ] {
+        if !pictures.wants(name) {
+            continue;
+        }
+        pictures.library(name, appearance, language, wide)?;
+    }
+    for (name, appearance, language, wide) in [
+        ("welcome", Light, "en", 1280.),
+        ("welcome-dark", Dark, "zh-CN", 1280.),
+        ("welcome-narrow", Light, "en", 560.),
+    ] {
+        if !pictures.wants(name) {
+            continue;
+        }
+        pictures.welcome(name, appearance, language, wide)?;
+    }
+    Ok(())
+}
+
+/// A folder with some pieces in it, from today to years ago.
+fn a_library(folder: &Path) -> anyhow::Result<PathBuf> {
+    let samples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("samples");
+    let library = folder.join("Writing");
+    std::fs::create_dir_all(&library)?;
+    for name in [OURS, ENGLISH, "一切.md"] {
+        std::fs::copy(samples.join(name), library.join(name))?;
+    }
+    let short = [
+        (
+            "雨天.md",
+            "# 雨天\n\n雨下了一整天。楼下的猫躲在车底，看人来人往。",
+        ),
+        (
+            "没有标题.md",
+            "先记下来：下周把书架整理好，把不看的书送人。",
+        ),
+        ("年度总结.md", "# 年度总结"),
+    ];
+    for (name, text) in short {
+        std::fs::write(library.join(name), text)?;
+    }
+    let names = [
+        OURS,
+        "雨天.md",
+        ENGLISH,
+        "没有标题.md",
+        "一切.md",
+        "年度总结.md",
+    ];
+    for (name, days) in names.into_iter().zip([0, 0, 3, 20, 120, 800]) {
+        let file = std::fs::File::options()
+            .write(true)
+            .open(library.join(name))?;
+        // Those of the same day are told apart by their names.
+        file.set_modified(SystemTime::now() - Duration::from_hours(24 * days))?;
+    }
+    Ok(library)
+}
+
+struct Pictures {
+    samples: PathBuf,
+    library: PathBuf,
+    folder: PathBuf,
+    /// Those to draw, or all of them.
+    names: Vec<String>,
+}
+
+impl Pictures {
+    fn wants(&self, name: &str) -> bool {
+        self.names.is_empty() || self.names.iter().any(|n| n == name)
+    }
+
+    fn start(appearance: Appearance, language: &str) -> HeadlessAppContext {
         let mut cx = HeadlessAppContext::with_platform(
-            text_system.clone(),
+            gpui_platform::current_platform(true).text_system(),
             Arc::new(gpui_kit::assets::Assets),
             gpui_platform::current_headless_renderer,
         );
+        speak(language);
         cx.update(|cx| {
             gpui_kit::init(cx);
             fonts::load(cx);
             settings::change(cx, |s| s.appearance = appearance);
         });
-        let path = samples.join(sample);
-        let journal = Journal::new(&folder.join("nowhere"));
+        cx
+    }
+
+    fn save(
+        &self,
+        name: &str,
+        window: AnyWindowHandle,
+        cx: &mut HeadlessAppContext,
+    ) -> anyhow::Result<()> {
+        cx.run_until_parked();
+        let image = cx.capture_screenshot(window)?;
+        image.save(self.folder.join(format!("{name}.png")))?;
+        Ok(())
+    }
+
+    fn open(
+        &self,
+        sample: &str,
+        wide: f32,
+        cx: &mut HeadlessAppContext,
+    ) -> anyhow::Result<AnyWindowHandle> {
+        let path = self.samples.join(sample);
+        let journal = Journal::new(&self.folder.join("nowhere"));
         let window = cx.open_window(size(px(wide), px(900.)), |window, cx| {
             let view = cx.new(|cx| PieceView::new(Some(path), None, journal, window, cx));
             let focus = view.read(cx).editor().focus_handle(cx);
@@ -59,32 +168,91 @@ fn main() -> anyhow::Result<()> {
             window.activate_window();
             view
         })?;
-        cx.update_window(window.into(), |view, window, cx| -> anyhow::Result<()> {
-            let view = view
-                .downcast::<PieceView>()
-                .map_err(|_| anyhow::anyhow!("not a piece’s window"))?;
-            view.update(cx, |view, cx| {
-                let (after, typed) = state(name);
-                view.editor().update(cx, |e, cx| {
-                    let at = e.text().find(after).map_or(0, |i| i + after.len());
-                    e.place_caret(at, cx);
-                    if !typed.is_empty() {
-                        e.replace_and_mark_text_in_range(None, typed, None, window, cx);
-                    }
-                });
-            });
-            Ok(())
-        })??;
-        if name == "selected" {
-            cx.update_window(window.into(), |_, window, cx| {
-                for _ in 0..3 {
-                    window.dispatch_action(Box::new(actions::SelectDown), cx);
-                }
-            })?;
-        }
-        cx.run_until_parked();
-        let image = cx.capture_screenshot(window.into())?;
-        image.save(folder.join(format!("{name}.png")))?;
+        Ok(window.into())
     }
-    Ok(())
+
+    fn piece(
+        &self,
+        name: &str,
+        sample: &str,
+        appearance: Appearance,
+        wide: f32,
+    ) -> anyhow::Result<()> {
+        let mut cx = Self::start(appearance, "en");
+        let window = self.open(sample, wide, &mut cx)?;
+        self.save(name, window, &mut cx)
+    }
+
+    /// In the middle of a word.
+    fn composing(&self) -> anyhow::Result<()> {
+        let mut cx = Self::start(Light, "en");
+        let window = self.open(OURS, 960., &mut cx)?;
+        type_after("所以我更愿意", "xian xie", window, &mut cx)?;
+        self.save("composing", window, &mut cx)
+    }
+
+    fn selected(&self) -> anyhow::Result<()> {
+        let mut cx = Self::start(Dark, "en");
+        let window = self.open(OURS, 960., &mut cx)?;
+        type_after("它还不知道", "", window, &mut cx)?;
+        cx.update_window(window, |_, window, cx| {
+            for _ in 0..3 {
+                window.dispatch_action(Box::new(actions::SelectDown), cx);
+            }
+        })?;
+        self.save("selected", window, &mut cx)
+    }
+
+    fn library(
+        &self,
+        name: &str,
+        appearance: Appearance,
+        language: &str,
+        wide: f32,
+    ) -> anyhow::Result<()> {
+        let mut cx = Self::start(appearance, language);
+        let (folder, shown) = (self.library.clone(), self.library.join(OURS));
+        let journals = self.folder.join("nowhere");
+        let window = cx.open_window(size(px(wide), px(832.)), |window, cx| {
+            cx.new(|cx| LibraryView::new(folder, Some(shown), vec![], journals, window, cx))
+        })?;
+        self.save(name, window.into(), &mut cx)
+    }
+
+    fn welcome(
+        &self,
+        name: &str,
+        appearance: Appearance,
+        language: &str,
+        wide: f32,
+    ) -> anyhow::Result<()> {
+        let mut cx = Self::start(appearance, language);
+        let window = cx.open_window(size(px(wide), px(832.)), |window, cx| {
+            cx.new(|cx| WelcomeView::new(None, window, cx))
+        })?;
+        self.save(name, window.into(), &mut cx)
+    }
+}
+
+/// Put the caret after some words, and start composing `typed` there.
+fn type_after(
+    words: &str,
+    typed: &str,
+    window: AnyWindowHandle,
+    cx: &mut HeadlessAppContext,
+) -> anyhow::Result<()> {
+    cx.update_window(window, |view, window, cx| {
+        let view = view
+            .downcast::<PieceView>()
+            .map_err(|_| anyhow::anyhow!("not a piece’s window"))?;
+        let editor = view.read(cx).editor().clone();
+        editor.update(cx, |e, cx| {
+            let at = e.text().find(words).map_or(0, |i| i + words.len());
+            e.place_caret(at, cx);
+            if !typed.is_empty() {
+                e.replace_and_mark_text_in_range(None, typed, None, window, cx);
+            }
+        });
+        Ok(())
+    })?
 }

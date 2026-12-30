@@ -1,0 +1,303 @@
+//! The library's window, and which window a file is shown in.
+
+use super::*;
+use gpui::AnyWindowHandle;
+use ovid_app::library::LibraryView;
+use ovid_app::settings::{self, Settings};
+use ovid_app::welcome::WelcomeView;
+use ovid_app::windows;
+
+/// Start Ovid with its library in `folder`, and give the windows it opens.
+fn start(
+    folder: Option<&Path>,
+    journals: &Path,
+    file: Option<PathBuf>,
+    cx: &mut TestAppContext,
+) -> Vec<AnyWindowHandle> {
+    cx.update(|cx| {
+        settings::change(cx, |s| s.folder = folder.map(Path::to_owned));
+        windows::start(journals.to_owned(), file, cx);
+    });
+    cx.run_until_parked();
+    cx.windows()
+}
+
+/// The library in `folder`, and its window.
+fn library<'a>(
+    folder: &TempDir,
+    cx: &'a mut TestAppContext,
+) -> (Entity<LibraryView>, &'a mut VisualTestContext) {
+    let nowhere = Path::new("/nowhere");
+    let windows = start(Some(folder.path()), nowhere, None, cx);
+    let [window] = windows[..] else {
+        panic!("{} windows", windows.len());
+    };
+    enter(window, cx)
+}
+
+fn enter(
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) -> (Entity<LibraryView>, &mut VisualTestContext) {
+    let view = window.update(cx, |view, _, _| view.downcast().unwrap());
+    let cx = VisualTestContext::from_window(window, cx).into_mut();
+    (view.unwrap(), cx)
+}
+
+fn shown(view: &Entity<LibraryView>, cx: &mut VisualTestContext) -> Entity<PieceView> {
+    view.read_with(cx, |v, _| v.shown().clone())
+}
+
+/// What the page says, and what the window is called.
+fn page_and_name(view: &Entity<LibraryView>, cx: &mut VisualTestContext) -> (String, String) {
+    cx.run_until_parked();
+    let piece = shown(view, cx);
+    (page(&piece, cx), cx.window_title().unwrap_or_default())
+}
+
+fn is_listed(name: &'static str, cx: &mut VisualTestContext) -> bool {
+    cx.run_until_parked();
+    cx.debug_bounds(name).is_some()
+}
+
+fn folder_with(pieces: &[(&str, &str)]) -> TempDir {
+    let folder = TempDir::new().unwrap();
+    for (name, text) in pieces {
+        fs::write(folder.path().join(name), text).unwrap();
+    }
+    folder
+}
+
+#[gpui::test]
+fn a_piece_is_shown_when_it_is_clicked(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "# 甲\n第一篇"), ("b.md", "# 乙\n第二篇")]);
+    let (view, cx) = library(&folder, cx);
+    assert_eq!(page_and_name(&view, cx), (String::new(), "Untitled".into()));
+    press("乙", cx);
+    assert_eq!(
+        page_and_name(&view, cx),
+        ("# 乙\n第二篇".into(), "b".into())
+    );
+    // The keys go to it.
+    cx.simulate_input("好");
+    assert_eq!(page_and_name(&view, cx).0, "好# 乙\n第二篇");
+    press("甲", cx);
+    assert_eq!(
+        page_and_name(&view, cx),
+        ("# 甲\n第一篇".into(), "a".into())
+    );
+}
+
+#[gpui::test]
+fn a_piece_left_for_another_is_saved_and_can_be_undone(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲"), ("b.md", "乙")]);
+    let a = folder.path().join("a.md");
+    let (view, cx) = library(&folder, cx);
+    press("甲", cx);
+    cx.simulate_input("我");
+    // The input method goes on with the next page.
+    compose(&shown(&view, cx), "de", cx);
+    press("乙", cx);
+    assert_eq!(on_disk(&a), "甲");
+    wait(cx);
+    assert_eq!(on_disk(&a), "我de甲");
+    assert_eq!(on_disk(&folder.path().join("b.md")), "乙");
+    view.update_in(cx, |v, window, cx| v.show_file(&a, window, cx));
+    cx.dispatch_action(actions::Undo);
+    assert_eq!(page_and_name(&view, cx).0, "我甲");
+}
+
+#[gpui::test]
+fn a_new_piece_joins_the_list(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let (view, cx) = library(&folder, cx);
+    press("甲", cx);
+    press("new_piece", cx);
+    let empty = shown(&view, cx);
+    // There is no need for a second one.
+    press("new_piece", cx);
+    assert!(shown(&view, cx) == empty);
+    cx.simulate_input("新的一篇");
+    wait(cx);
+    assert_eq!(files(&folder), ["a.md", "新的一篇.md"]);
+    assert_eq!(page_and_name(&view, cx).1, "新的一篇");
+    // An empty one is gone when it is left.
+    press("new_piece", cx);
+    assert!(is_listed("新的一篇", cx));
+    let empty = shown(&view, cx).downgrade();
+    press("甲", cx);
+    cx.run_until_parked();
+    assert!(empty.upgrade().is_none());
+    assert_eq!(files(&folder), ["a.md", "新的一篇.md"]);
+}
+
+#[gpui::test]
+fn another_apps_change_is_shown_if_nothing_is_lost(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let a = folder.path().join("a.md");
+    let (view, cx) = library(&folder, cx);
+    press("甲", cx);
+    fs::write(&a, "别处改的").unwrap();
+    fs::write(folder.path().join("c.md"), "别处写的").unwrap();
+    view.update(cx, |v, cx| v.look(cx));
+    assert_eq!(page_and_name(&view, cx).0, "别处改的");
+    assert!(is_listed("别处改的", cx) && is_listed("别处写的", cx));
+    cx.simulate_input("我");
+    fs::write(&a, "又改了一次").unwrap();
+    view.update(cx, |v, cx| v.look(cx));
+    assert_eq!(page_and_name(&view, cx).0, "我别处改的");
+    wait(cx);
+    assert_eq!(on_disk(&a), "又改了一次");
+    assert!(shown(&view, cx).read_with(cx, |v, _| v.has_trouble()));
+}
+
+#[gpui::test]
+fn closing_shows_the_piece_that_needs_an_answer(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲"), ("b.md", "乙")]);
+    let (a, b) = (folder.path().join("a.md"), folder.path().join("b.md"));
+    let (view, cx) = library(&folder, cx);
+    press("甲", cx);
+    cx.simulate_input("我");
+    fs::write(&a, "别处改的").unwrap();
+    press("乙", cx);
+    cx.simulate_input("你");
+    assert!(!cx.simulate_close());
+    assert_eq!(page_and_name(&view, cx).0, "我甲");
+    assert_eq!(on_disk(&b), "你乙", "the others are saved");
+    press("keep_mine", cx);
+    cx.run_until_parked();
+    assert!(cx.simulate_close());
+    assert_eq!(on_disk(&a), "我甲");
+}
+
+#[gpui::test]
+fn quitting_saves_every_piece(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲"), ("b.md", "乙")]);
+    quit_key(cx);
+    let (_view, cx) = library(&folder, cx);
+    press("甲", cx);
+    cx.simulate_input("我");
+    press("乙", cx);
+    cx.simulate_input("你");
+    cx.simulate_keystrokes("cmd-q");
+    assert_eq!(on_disk(&folder.path().join("a.md")), "我甲");
+    assert_eq!(on_disk(&folder.path().join("b.md")), "你乙");
+}
+
+#[gpui::test]
+fn the_piece_that_was_last_is_there_again(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲"), ("b.md", "乙")]);
+    let (_view, app) = library(&folder, cx);
+    press("乙", app);
+    app.run_until_parked();
+    let window = app.update(|window, _| window.window_handle());
+    window
+        .update(app, |_, window, _| window.remove_window())
+        .unwrap();
+    app.run_until_parked();
+    let (view, app) = library(&folder, cx);
+    assert_eq!(page_and_name(&view, app).0, "乙");
+}
+
+#[gpui::test]
+fn what_a_crash_left_is_in_the_library(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let elsewhere = folder_with(&[("c.md", "丙")]);
+    let journals = TempDir::new().unwrap();
+    let there = [
+        (None, "没有文件"),
+        (Some(folder.path().join("a.md")), "我的甲"),
+        (Some(elsewhere.path().join("c.md")), "我的丙"),
+    ];
+    for (path, text) in there {
+        let known = path.as_deref().map(on_disk);
+        let journal = Journal::new(journals.path());
+        journal.keep(Some(journal::Unsaved {
+            version: known.map(|t| ovid_library::file::Version::of(t.as_bytes()).0),
+            file: path,
+            text: ovid_text::Buffer::open(text.as_bytes()).unwrap().snapshot(),
+        }));
+        journal.finish();
+    }
+    let windows = start(Some(folder.path()), journals.path(), None, cx);
+    assert_eq!(windows.len(), 2);
+    cx.executor().advance_clock(Duration::from_millis(1100));
+    cx.run_until_parked();
+    assert_eq!(files(&folder), ["a.md", "没有文件.md"]);
+    assert_eq!(on_disk(&folder.path().join("a.md")), "我的甲");
+    assert_eq!(on_disk(&elsewhere.path().join("c.md")), "我的丙");
+}
+
+/// How many windows there are after opening `file`.
+fn after_opening(file: &Path, cx: &mut TestAppContext) -> usize {
+    cx.update(|cx| windows::open(file.to_owned(), cx));
+    cx.run_until_parked();
+    cx.windows().len()
+}
+
+#[gpui::test]
+fn a_file_has_one_window(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let elsewhere = folder_with(&[("c.md", "丙")]);
+    let journals = TempDir::new().unwrap();
+    let c = elsewhere.path().join("c.md");
+    // One from elsewhere comes without the library.
+    let windows = start(Some(folder.path()), journals.path(), Some(c.clone()), cx);
+    assert!(windows[0].downcast::<PieceView>().is_some());
+    assert_eq!(windows.len(), 1);
+    assert_eq!(after_opening(&c, cx), 1);
+    assert_eq!(after_opening(&folder.path().join("a.md"), cx), 2);
+    fs::create_dir(folder.path().join("文章")).unwrap();
+    assert_eq!(after_opening(&folder.path().join("文章/../a.md"), cx), 2);
+    let library = cx.windows()[1];
+    let (view, cx) = enter(library, cx);
+    assert_eq!(page_and_name(&view, cx).0, "甲");
+}
+
+#[gpui::test]
+fn the_first_start_asks_for_a_folder(cx: &mut TestAppContext) {
+    let journals = TempDir::new().unwrap();
+    let folder = folder_with(&[("a.md", "甲")]);
+    let [window] = start(None, journals.path(), None, cx)[..] else {
+        panic!("not one window");
+    };
+    assert!(window.downcast::<WelcomeView>().is_some());
+    let app = VisualTestContext::from_window(window, cx).into_mut();
+    press("folder", app);
+    app.run_until_parked();
+    let chosen = folder.path().to_owned();
+    app.simulate_path_prompt_response(move |_| Some(vec![chosen]));
+    app.run_until_parked();
+    let (view, cx) = enter(window, cx);
+    assert!(is_listed("甲", cx));
+    let folder = folder.path();
+    view.read_with(cx, |v, _| assert_eq!(v.folder(), folder));
+    cx.update(|_, cx| assert_eq!(cx.global::<Settings>().folder.as_deref(), Some(folder)));
+}
+
+#[gpui::test]
+fn a_missing_folder_is_asked_about(cx: &mut TestAppContext) {
+    let journals = TempDir::new().unwrap();
+    let gone = journals.path().join("写作");
+    let windows = start(Some(&gone), journals.path(), None, cx);
+    assert!(windows[0].downcast::<WelcomeView>().is_some());
+    assert!(!gone.exists());
+}
+
+#[gpui::test]
+fn another_folder_waits_for_an_answer(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let other = folder_with(&[("b.md", "乙")]);
+    let (view, cx) = library(&folder, cx);
+    press("甲", cx);
+    cx.simulate_input("我");
+    fs::write(folder.path().join("a.md"), "别处改的").unwrap();
+    let to = other.path().to_owned();
+    cx.update(|_, cx| windows::use_folder(to.clone(), cx));
+    assert_eq!(page_and_name(&view, cx).0, "我甲");
+    press("keep_mine", cx);
+    cx.run_until_parked();
+    cx.update(|_, cx| windows::use_folder(to, cx));
+    assert!(is_listed("乙", cx) && !is_listed("我甲", cx));
+    assert_eq!(on_disk(&folder.path().join("a.md")), "我甲");
+}

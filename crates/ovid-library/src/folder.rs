@@ -60,9 +60,19 @@ fn entry(path: PathBuf, metadata: &Metadata, known: Option<&Arc<Entry>>) -> Opti
     }))
 }
 
+/// `file` as a path in `folder`, if it is in there, however either is written.
+pub fn inside(folder: &Path, file: &Path) -> Option<PathBuf> {
+    // The file itself may still have to be made.
+    let parent = file.parent()?.canonicalize().ok()?;
+    let below = parent.strip_prefix(folder.canonicalize().ok()?).ok()?;
+    Some(folder.join(below).join(file.file_name()?))
+}
+
 fn is_piece(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
+    // MDX is what Amytis and other sites also write their posts in.
+    let kinds = ["md", "markdown", "mdx"];
+    let kind = path.extension().unwrap_or_default();
+    kinds.iter().any(|k| kind.eq_ignore_ascii_case(k))
 }
 
 fn is_hidden(path: &Path) -> bool {
@@ -129,14 +139,15 @@ mod tests {
         write(&at("文章/年度总结/二.markdown"), "# 二", 3);
         write(&at("文章/三.MD"), "# 三", 2);
         write(&at("四.md"), "# 四", 3);
+        write(&at("五.mdx"), "# 五\n\n<rss-feed></rss-feed>", 0);
         write(&at("笔记.txt"), "不是", 9);
-        write(&at(".ovid/五.md"), "不是", 9);
+        write(&at(".ovid/六.md"), "不是", 9);
         write(&at(".藏.md"), "不是", 9);
         fs::create_dir(at("夹.md")).unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(folder.path(), at("回来")).unwrap();
         let entries = look(folder.path(), &[]);
-        assert_eq!(titles(&entries), ["四", "二", "三", "一"]);
+        assert_eq!(titles(&entries), ["四", "二", "三", "一", "五"]);
         assert_eq!(entries[3].gist.preview, "第一篇");
         assert_eq!(entries[3].path, at("一.md"));
         assert!(look(&at("nowhere"), &[]).is_empty());
@@ -156,6 +167,28 @@ mod tests {
         assert!(!Arc::ptr_eq(&after[0], &before[1]));
         fs::remove_file(b).unwrap();
         assert_eq!(titles(&look(folder.path(), &after)), ["三"]);
+    }
+
+    #[test]
+    fn a_file_is_inside_however_it_is_written() {
+        let folder = TempDir::new().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        fs::create_dir_all(at("写作/文章")).unwrap();
+        fs::create_dir(at("别处")).unwrap();
+        let ours = at("写作");
+        let same = Some(at("写作/文章/一.md"));
+        assert_eq!(inside(&ours, &at("写作/文章/一.md")), same);
+        assert_eq!(inside(&ours, &at("别处/../写作/文章/一.md")), same);
+        assert_eq!(inside(&ours, &at("写作/一.md")), Some(at("写作/一.md")));
+        assert_eq!(inside(&ours, &at("别处/一.md")), None);
+        assert_eq!(inside(&at("nowhere"), &at("别处/一.md")), None);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&ours, at("链接")).unwrap();
+        assert_eq!(inside(&ours, &at("链接/文章/一.md")), same);
+        assert_eq!(
+            inside(&at("链接"), &at("写作/文章/一.md")),
+            Some(at("链接/文章/一.md"))
+        );
     }
 
     #[test]

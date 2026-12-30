@@ -5,17 +5,18 @@ a folder of yours, and they stay exactly as you wrote them. When one is ready,
 it can be sent somewhere; [Amytis](https://github.com/hutusi/amytis) is one such
 place.
 
-This is a rewrite in Rust, on [GPUI](https://www.gpui.rs) and GPUI Kit. It is at
-its first step: one window that edits one file, to prove that writing in it, in
-Chinese above all, is good enough to build the rest on.
+This is a rewrite in Rust, on [GPUI](https://www.gpui.rs) and GPUI Kit. So far
+it has a page to write on, in Chinese and English, and a list of the pieces in
+your folder.
 
 ## Try it
 
 ```sh
-cargo run --release -p ovid-app -- "path/to/a piece.md"
+cargo run --release -p ovid-app
 ```
 
-Without a file it opens an empty page and asks for a place when you save.
+The first time, Ovid asks which folder your writing is in. To open a single
+file instead, add `-- "path/to/a piece.md"`.
 
 It is new, so keep a copy of important writing.
 

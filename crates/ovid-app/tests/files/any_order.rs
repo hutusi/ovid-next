@@ -33,6 +33,8 @@ enum Step {
     /// the one that Ovid has named.
     Write(usize),
     Remove(usize),
+    /// The library has seen that something changed in its folder.
+    CatchUp,
     /// Answer the panel that asks for a place, if it is open.
     Choose(Option<usize>),
     /// Press one of the answers there are, if any.
@@ -66,6 +68,7 @@ fn step() -> impl Strategy<Value = Step> {
         1 => any::<bool>().prop_map(Step::DiskFails),
         2 => (0usize..3).prop_map(Step::Write),
         1 => (0usize..3).prop_map(Step::Remove),
+        2 => Just(Step::CatchUp),
         3 => prop::option::weighted(0.8, 0usize..2).prop_map(Step::Choose),
         3 => (0usize..3).prop_map(Step::Press),
         1 => Just(Step::Close),
@@ -173,6 +176,21 @@ impl Model {
             && let Some(path) = self.view.read_with(&self.cx, |v, _| taken(v)).flatten()
         {
             let n = self.paths.iter().position(|p| *p == path).unwrap();
+            self.known[n] = self.now[n].clone();
+        }
+    }
+
+    fn catch_up(&mut self) {
+        let (path, takes) = self.view.read_with(&self.cx, |v, cx| {
+            let e = v.editor().read(cx);
+            (
+                v.path().map(Path::to_owned),
+                !e.is_dirty() && !e.is_composing(),
+            )
+        });
+        self.view.update(&mut self.cx, PieceView::catch_up);
+        let n = self.paths.iter().position(|p| Some(p) == path.as_ref());
+        if let Some(n) = n.filter(|&n| takes && self.now[n].is_some()) {
             self.known[n] = self.now[n].clone();
         }
     }
@@ -383,6 +401,7 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
                 allow(folder.path(), !fails);
                 model.look();
             }
+            Step::CatchUp => model.catch_up(),
             Step::Choose(place) => {
                 if model.cx.did_prompt_for_new_path() {
                     model.choose(place);

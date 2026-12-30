@@ -1,0 +1,468 @@
+//! The library: the pieces in the writer's folder, and one of them on its page.
+
+use crate::piece::{PieceView, Saved};
+use crate::settings::{self, Settings};
+use crate::theme::{CORNER, MAC_BUTTONS, Theme, title_bar};
+use futures::StreamExt as _;
+use futures::channel::mpsc;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Entity, EntityInputHandler as _, Focusable as _,
+    FontWeight, InteractiveElement as _, IntoElement, ListAlignment, ListState, MouseButton,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
+    Window, div, list, px, svg,
+};
+use jiff::civil::Date;
+use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
+use ovid_library::folder::{self, Entry};
+use ovid_markdown::gist::gist;
+use ovid_text::journal::{Journal, Unsaved};
+use rust_i18n::t;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+/// The width that a window needs to show the list too.
+const ROOM: f32 = 820.;
+/// How long changes in the folder are gathered before Ovid looks at them.
+const GATHER: Duration = Duration::from_millis(250);
+
+/// Whether the list fits beside the page.
+pub fn has_room(window: &Window) -> bool {
+    window.viewport_size().width > px(ROOM)
+}
+
+/// A row of the list.
+#[derive(Clone, PartialEq)]
+enum Row {
+    /// An open piece that isn't in the folder, or not yet.
+    Open(Entity<PieceView>),
+    File(Arc<Entry>),
+}
+
+pub struct LibraryView {
+    folder: PathBuf,
+    /// What is in the folder, as of the last look.
+    entries: Vec<Arc<Entry>>,
+    /// The piece on the page.
+    shown: Entity<PieceView>,
+    /// That one, and those that were edited: they may have unsaved words, and
+    /// have a way back to earlier ones.
+    open: Vec<Entity<PieceView>>,
+    rows: Vec<Row>,
+    list: ListState,
+    looking: bool,
+    look_again: bool,
+    /// What the window is called.
+    name: SharedString,
+    /// Where new journals go.
+    journals: PathBuf,
+    watching: Option<Task<()>>,
+}
+
+impl LibraryView {
+    /// The library in `folder`, with the pieces a crash has left there. One of
+    /// those is on the page, or else `file`, or an empty page.
+    pub fn new(
+        folder: PathBuf,
+        file: Option<PathBuf>,
+        left: Vec<(Journal, Unsaved)>,
+        journals: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe_global::<Settings>(|_, cx| cx.notify()).detach();
+        cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+            .detach();
+        let mut open = vec![];
+        for (journal, unsaved) in left {
+            let piece = piece(unsaved.file.clone(), &folder, journal, window, cx);
+            piece.update(cx, |piece, cx| piece.bring_back(&unsaved, cx));
+            open.push(piece);
+        }
+        let shown = open.last().cloned().unwrap_or_else(|| {
+            let new = piece(file, &folder, Journal::new(&journals), window, cx);
+            open.push(new.clone());
+            new
+        });
+        let mut this = Self {
+            folder,
+            entries: vec![],
+            shown,
+            open,
+            rows: vec![],
+            list: ListState::new(0, ListAlignment::Top, px(300.)),
+            looking: false,
+            look_again: false,
+            name: SharedString::default(),
+            journals,
+            watching: None,
+        };
+        this.set_rows(cx);
+        this.look(cx);
+        this
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    pub fn shown(&self) -> &Entity<PieceView> {
+        &self.shown
+    }
+
+    // What is in the folder.
+
+    /// See what is in the folder now.
+    pub fn look(&mut self, cx: &mut Context<Self>) {
+        if self.looking {
+            self.look_again = true;
+            return;
+        }
+        self.looking = true;
+        let (folder, before) = (self.folder.clone(), self.entries.clone());
+        let entries = cx.background_spawn(async move { folder::look(&folder, &before) });
+        cx.spawn(async move |this, cx| {
+            let entries = entries.await;
+            let _ = this.update(cx, |this, cx| {
+                this.looking = false;
+                this.take_in(entries, cx);
+                if std::mem::take(&mut this.look_again) {
+                    this.look(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn take_in(&mut self, entries: Vec<Arc<Entry>>, cx: &mut Context<Self>) {
+        self.entries = entries;
+        for piece in &self.open {
+            piece.update(cx, PieceView::catch_up);
+        }
+        self.set_rows(cx);
+    }
+
+    /// Look again whenever something changes in the folder.
+    pub fn watch(&mut self, cx: &mut Context<Self>) {
+        let (told, mut changes) = mpsc::unbounded();
+        let folder = self.folder.clone();
+        let watch = cx.background_spawn(async move {
+            folder::watch(&folder, move || drop(told.unbounded_send(())))
+        });
+        self.watching = Some(cx.spawn(async move |this, cx| {
+            let _watch = match watch.await {
+                Ok(watch) => watch,
+                // The list is then right after each save, and at the start.
+                Err(e) => return eprintln!("ovid: can’t see changes in the folder: {e}"),
+            };
+            while changes.next().await.is_some() {
+                cx.background_executor().timer(GATHER).await;
+                while changes.try_recv().is_ok() {}
+                if this.update(cx, |this, cx| this.look(cx)).is_err() {
+                    return;
+                }
+            }
+        }));
+    }
+
+    /// Work out the rows again, and have the list measure those that differ.
+    fn set_rows(&mut self, cx: &mut Context<Self>) {
+        let listed: HashSet<_> = self.entries.iter().map(|e| e.path.as_path()).collect();
+        let is_extra = |view: &&Entity<PieceView>| {
+            let piece = view.read(cx);
+            let matters = **view == self.shown || piece.editor().read(cx).is_dirty();
+            matters && piece.path().is_none_or(|path| !listed.contains(path))
+        };
+        let extra = self.open.iter().filter(is_extra).cloned().map(Row::Open);
+        let files = self.entries.iter().cloned().map(Row::File);
+        let rows: Vec<_> = extra.chain(files).collect();
+        let (old, new) = (self.rows.len(), rows.len());
+        let same = |(a, b): &(&Row, &Row)| a == b;
+        let top = self.rows.iter().zip(&rows).take_while(same).count();
+        let bottom = self.rows.iter().rev().zip(rows.iter().rev());
+        let bottom = bottom.take(old.min(new) - top).take_while(same).count();
+        self.list.splice(top..old - bottom, new - bottom - top);
+        self.rows = rows;
+        cx.notify();
+    }
+
+    // What is on the page.
+
+    /// Show the piece at `path`.
+    pub fn show_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let there = |p: &&Entity<PieceView>| p.read(cx).path() == Some(path);
+        let there = self.open.iter().find(there).cloned();
+        let piece = there.unwrap_or_else(|| {
+            let journal = Journal::new(&self.journals);
+            piece(Some(path.into()), &self.folder, journal, window, cx)
+        });
+        self.show(piece, window, cx);
+    }
+
+    /// Show an empty page, unless there is one already.
+    pub fn show_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let piece = match self.shown.read(cx).is_blank(cx) {
+            true => self.shown.clone(),
+            false => {
+                let journal = Journal::new(&self.journals);
+                piece(None, &self.folder, journal, window, cx)
+            }
+        };
+        self.show(piece, window, cx);
+    }
+
+    fn show(&mut self, piece: Entity<PieceView>, window: &mut Window, cx: &mut Context<Self>) {
+        if piece != self.shown {
+            let before = std::mem::replace(&mut self.shown, piece.clone());
+            // The input method goes on with the new page, so what it was
+            // showing on this one stays as it is.
+            let editor = before.read(cx).editor().clone();
+            editor.update(cx, |e, cx| e.unmark_text(window, cx));
+            if !self.open.contains(&piece) {
+                self.open.push(piece);
+            }
+            let shown = &self.shown;
+            self.open
+                .retain(|piece| piece == shown || piece.read(cx).is_needed(cx));
+            self.remember(cx);
+            self.set_rows(cx);
+        }
+        self.focus(window, cx);
+    }
+
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        let editor = self.shown.read(cx).editor().focus_handle(cx);
+        window.focus(&editor, cx);
+    }
+
+    /// Have the next start show what is on the page now.
+    fn remember(&self, cx: &mut Context<Self>) {
+        let last = self.shown.read(cx).path().map(Path::to_owned);
+        if last.is_some() && last != cx.global::<Settings>().last {
+            settings::change(cx, |settings| settings.last = last);
+        }
+    }
+
+    /// Save everything before going on. If something can't be saved without the
+    /// writer, show it, and say no.
+    pub fn save_now(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let mut unsaved = None;
+        for piece in &self.open {
+            if !piece.update(cx, |piece, cx| piece.save_now(window, cx)) {
+                unsaved = Some(piece.clone());
+            }
+        }
+        if let Some(piece) = unsaved {
+            self.show(piece, window, cx);
+            return false;
+        }
+        true
+    }
+
+    /// The app is ending, and nobody can be asked.
+    pub fn end(&mut self, cx: &mut Context<Self>) {
+        for piece in &self.open {
+            piece.update(cx, PieceView::end);
+        }
+    }
+
+    // How it looks.
+
+    fn row(&self, n: usize, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+        let Some(row) = self.rows.get(n) else {
+            return div().into_any_element();
+        };
+        let shown = self.shown.read(cx);
+        let (gist, when, is_shown) = match row {
+            Row::Open(piece) => {
+                let text = piece.read(cx).editor().read(cx).snapshot().text();
+                (gist(&text), String::new(), *piece == self.shown)
+            }
+            Row::File(entry) => {
+                let is_shown = shown.path() == Some(&entry.path);
+                (entry.gist.clone(), day(entry.modified), is_shown)
+            }
+        };
+        let name = match row {
+            Row::File(entry) if gist.title.is_empty() => {
+                let name = entry.path.file_stem().unwrap_or_default();
+                name.to_string_lossy().into_owned()
+            }
+            _ if gist.title.is_empty() => t!("page.untitled").into_owned(),
+            _ => gist.title,
+        };
+        let row = row.clone();
+        let selector = name.clone();
+        let piece = div()
+            .id(n)
+            .debug_selector(|| selector)
+            .px(px(13.))
+            .py(px(11.))
+            .rounded(px(10.))
+            .map(|d| match is_shown {
+                true => d.bg(theme.chosen).shadow(theme.raised(1.)),
+                false => d.hover(|d| d.bg(theme.hover)),
+            })
+            .on_click(cx.listener(move |this, _, window, cx| match &row {
+                Row::Open(piece) => this.show(piece.clone(), window, cx),
+                Row::File(entry) => this.show_file(&entry.path, window, cx),
+            }))
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(14.))
+                            .line_height(px(21.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(12.))
+                            .text_color(theme.faint)
+                            .child(when),
+                    ),
+            )
+            .when(!gist.preview.is_empty(), |d| {
+                d.child(
+                    div()
+                        .mt(px(2.))
+                        .text_color(theme.muted)
+                        .line_clamp(2)
+                        .text_ellipsis()
+                        .child(gist.preview),
+                )
+            });
+        // Room for the line around it, and between it and the next.
+        div().px(px(1.)).pb(px(2.)).child(piece).into_any_element()
+    }
+
+    fn pieces(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let new = div()
+            .id("new_piece")
+            .debug_selector(|| "new_piece".into())
+            .p(px(7.))
+            .rounded(px(8.))
+            .hover(|d| d.bg(theme.hover))
+            // This part of the title bar doesn't move the window.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(|this, _, window, cx| this.show_new(window, cx)))
+            .child(
+                svg()
+                    .data(include_bytes!("../../../assets/images/new-piece.svg"))
+                    .size(px(16.))
+                    .text_color(theme.muted),
+            );
+        let rows = list(
+            self.list.clone(),
+            cx.processor(move |this, n, _, cx| this.row(n, theme, cx)),
+        );
+        div()
+            .flex_none()
+            .w(px(292.))
+            .px(px(10.))
+            .flex()
+            .flex_col()
+            .child(title_bar().pl(px(MAC_BUTTONS)).justify_end().child(new))
+            .child(
+                div()
+                    .flex_none()
+                    .mx(px(12.))
+                    .mt(px(6.))
+                    .mb(px(14.))
+                    .text_size(px(18.))
+                    .line_height(px(28.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(t!("library.everything").into_owned()),
+            )
+            .child(rows.flex_1().min_h_0().pb(px(12.)))
+    }
+}
+
+/// A view of the piece at `path` in the library, or of a new one.
+fn piece(
+    path: Option<PathBuf>,
+    folder: &Path,
+    journal: Journal,
+    window: &mut Window,
+    cx: &mut Context<LibraryView>,
+) -> Entity<PieceView> {
+    let home = Some(folder.to_owned());
+    let piece = cx.new(|cx| PieceView::new(path, home, journal, window, cx));
+    cx.subscribe(&piece, |this, _, _: &Saved, cx| {
+        this.remember(cx);
+        this.look(cx);
+    })
+    .detach();
+    piece
+}
+
+/// The day of `time`, as short as it can be.
+fn day(time: SystemTime) -> String {
+    let Ok(time) = Timestamp::try_from(time) else {
+        return String::new();
+    };
+    let day = time.to_zoned_datetime(TimeZone::system()).date();
+    say_day(day, ZonedDateTime::now().date())
+}
+
+fn say_day(day: Date, today: Date) -> String {
+    if day == today {
+        return t!("library.today").into_owned();
+    }
+    let format = match day.year() == today.year() {
+        true => t!("library.day"),
+        false => t!("library.day_of_year"),
+    };
+    day.strftime(format.as_ref()).to_string()
+}
+
+impl Render for LibraryView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::of(window, cx);
+        let name = self.shown.read(cx).title();
+        if name != self.name {
+            window.set_window_title(&name);
+            self.name = name;
+        }
+        let has_room = has_room(window);
+        let page = div().flex_1().min_w_0().h_full().child(self.shown.clone());
+        theme
+            .base()
+            .bg(theme.window)
+            .flex()
+            .when(has_room, |d| d.child(self.pieces(theme, cx)))
+            .child(match has_room {
+                true => div()
+                    .flex_1()
+                    .min_w_0()
+                    .p(px(8.))
+                    .pl_0()
+                    .child(page.size_full().rounded(CORNER).shadow(theme.raised(6.))),
+                false => page,
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jiff::civil::date;
+
+    #[test]
+    fn a_day_is_said_as_shortly_as_can_be() {
+        let today = date(2026, 12, 30);
+        assert_eq!(say_day(today, today), "Today");
+        assert_eq!(say_day(date(2026, 12, 9), today), "Dec 9");
+        assert_eq!(say_day(date(2025, 12, 30), today), "Dec 30, 2025");
+    }
+}

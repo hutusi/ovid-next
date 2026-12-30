@@ -58,7 +58,9 @@ things the app doesn't use yet: `alerts`, `format` and `outline`.
 - **State**: which point in the undo history the page is at. A save is of one
   state.
 - **Version**: a hash of what a file held when Ovid last read or wrote it.
-- **Journal**: a file with the words of one window that aren't saved.
+- **Journal**: a file with the words of one open piece that aren't saved.
+- **Library**: the pieces in the writer's folder, and the window that shows them.
+- **Entry**: a piece as the list shows it: its title, a few words and the day.
 
 Offsets are in bytes of the text. macOS counts in UTF-16, and `input.rs` is the
 only place that converts.
@@ -78,6 +80,23 @@ only place that converts.
 
 Lines that are not on screen are not laid out. The scroll position is a line and
 a distance from its top, so an edit further up doesn't move what is being read.
+
+## The library
+
+`folder::look` reads the folder, and the folders in it. It reads only files that
+have changed since the last look, so that looking again at 5,000 pieces takes a
+few hundredths of a second. `LibraryView` looks when it opens, after each save,
+and when macOS says that something in the folder has changed.
+
+The library shows one piece, a `PieceView`, and keeps those that were edited:
+they may have unsaved words, and undo still works when the writer comes back.
+After each look every one of them calls `catch_up`, which takes in what another
+app has written if nothing here is unsaved. Otherwise the next save asks.
+
+`windows.rs` decides where a file is shown: in the library if it is in the
+folder, and else in a window of its own. Either way it is open only once. The
+first time, or when the folder is gone, `WelcomeView` asks for one. That and the
+look of things are in `settings.json`, in Application Support.
 
 ## A save
 
@@ -115,16 +134,18 @@ Whatever isn't in a file is in a journal
 after every change and every save, and a thread writes it a quarter of a second
 later to `~/Library/Application Support/Ovid/Unsaved`. When Ovid starts,
 `journal::take` finds what was left there and `PieceView::bring_back` puts it
-back. Two Ovids can run at once: each holds a lock, and only one that is alone
-takes what it finds.
+back, in the library unless its file is somewhere else. Two Ovids can run at
+once: each holds a lock, and only one that is alone takes what it finds.
 
 ## Tests
 
 | Where | What |
 |---|---|
 | In each file, and `ovid-editor/src/tests.rs` | The parts by themselves; the editor with real key presses and a simulated input method |
-| `ovid-app/tests/files/main.rs` | A window and its file: saving, conflicts, closing |
+| `ovid-app/tests/files/main.rs` | A piece and its file: saving, conflicts, closing |
+| `ovid-app/tests/files/library.rs` | The library, and which window a file is shown in |
 | `ovid-app/tests/files/any_order.rs` | All of that in random order, with saves left halfway and Ovid ending at any moment |
 
 What the tests can't show is how a real input method feels. That has to be tried
-by hand.
+by hand. They don't watch the folder either, because macOS tells of changes
+whenever it likes: a test calls `LibraryView::look` instead.
