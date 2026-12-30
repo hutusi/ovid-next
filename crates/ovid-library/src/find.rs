@@ -75,16 +75,26 @@ impl Query {
     }
 
     fn lines_of(&self, entry: &Arc<Entry>) -> impl Iterator<Item = Line> {
-        let front = front_matter(&entry.text).map_or(0, |front| front.range.end);
-        let mut end = 0;
-        entry.text.split_inclusive('\n').filter_map(move |line| {
-            let start = end;
-            end += line.len();
-            if start < front || !self.is_in(line) {
+        let text = entry.text.as_str();
+        // Up to where the text has been looked at.
+        let mut end = front_matter(text).map_or(0, |front| front.range.end);
+        let mut named = false;
+        // Lines without the longest word need no look at all.
+        let longest = self.words.iter().take(1);
+        let found = longest.flat_map(move |word| word.find_iter(text));
+        found.filter_map(move |word| {
+            if word.start() < end {
+                return None;
+            }
+            let start = text.get(..word.start())?.rfind('\n').map_or(0, |at| at + 1);
+            let line = text.get(start..)?.lines().next()?;
+            end = start + line.len();
+            if !self.is_in(line) {
                 return None;
             }
             let read = plain(line);
-            if read == entry.gist.title || !self.is_in(&read) {
+            let is_name = read == entry.gist.title && !std::mem::replace(&mut named, true);
+            if is_name || !self.is_in(&read) {
                 return None;
             }
             let mut marks = self.marks(line).into_iter();
@@ -167,6 +177,8 @@ mod tests {
         let at = |n: usize| entries[0].text.get(found[n].at.clone());
         assert_eq!((at(0), at(1)), (Some("写作"), Some("写作")));
         assert_eq!(found[0].at.start, text.find("写作**").unwrap());
+        // Only the first line with the name is the name.
+        assert_eq!(lines("写作", &pieces(&["写作\n\n写作\n"])), ["写作"]);
     }
 
     #[test]

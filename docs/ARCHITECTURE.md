@@ -100,7 +100,8 @@ all of them.
 
 **Find** (`find.rs` in both `ovid-library` and `ovid-app`) looks through the text
 of every entry on each key press, without a pause or a task in the background:
-the text is there from the last look, and 60 MB of it take 10 ms at most. So
+the text is there from the last look, and 60 MB of real writing take less than
+10 ms. (Words that every piece has, but never on one line, take twice that.) So
 Enter always means the row one sees. The field is GPUI Kit's. It says nothing of
 a word that is being composed, and until that is done no key does anything else.
 

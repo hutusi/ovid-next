@@ -111,8 +111,8 @@ fn main() -> anyhow::Result<()> {
         report(&format!("composing at the {place}"), composing);
         report(&format!("a character at the {place}"), typing);
     }
-    // Words that are in every piece, in one, and in none.
-    for words in ["写", "4999号", "没有这句话"] {
+    // Words that are in every piece, in one, in none, and never on one line.
+    for words in ["写", "4999号", "没有这句话", "桌子 初稿"] {
         let mut times = vec![];
         for _ in 0..TIMES / 10 {
             let field = cx.update_window(window.into(), |_, window, cx| {
