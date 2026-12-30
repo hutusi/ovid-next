@@ -126,44 +126,39 @@ pub fn start(journals: PathBuf, file: Option<PathBuf>, cx: &mut App) {
             if let Some(hold) = &cx.global::<Journals>().hold {
                 hold.opened();
             }
-            // It may be in one of those windows.
-            if let Some(file) = file {
-                open(file, cx);
-            }
         });
+        // It may be in one of those windows.
+        if let Some(file) = file {
+            cx.update(|cx| open(file, cx)).await;
+        }
     })
     .detach();
 }
 
-/// Show `file`, in the library if it belongs there.
-pub fn open(file: PathBuf, cx: &mut App) {
-    // GPUI may still be busy with the window in front, which can't be asked
-    // what it shows until this has returned.
-    cx.defer(move |cx| {
-        let ours = folder(cx).and_then(|folder| Some((inside(&folder, &file)?, folder)));
-        if let Some((file, folder)) = ours {
-            return in_library(folder, Some(file), cx);
+/// Show `file`, in the library if it belongs there. Until that is done, another
+/// file can't tell which windows there are.
+fn open(file: PathBuf, cx: &mut App) -> Task<()> {
+    let ours = folder(cx).and_then(|folder| Some((inside(&folder, &file)?, folder)));
+    if let Some((file, folder)) = ours {
+        return in_library(folder, Some(file), cx);
+    }
+    for (window, root) in windows(cx) {
+        if let Root::Piece(view) = root
+            && let Some(path) = view.read(cx).path()
+            && is_same(path, &file)
+        {
+            let _ = window.update(cx, |_, window, _| window.activate_window());
+            return Task::ready(());
         }
-        for (window, root) in windows(cx) {
-            if let Root::Piece(view) = root
-                && view
-                    .read(cx)
-                    .path()
-                    .is_some_and(|path| is_same(path, &file))
-            {
-                let _ = window.update(cx, |_, window, _| window.activate_window());
-                return;
-            }
-        }
-        let journal = Journal::new(&cx.global::<Journals>().folder);
-        open_piece(Some(file), journal, None, cx).detach();
-    });
+    }
+    let journal = Journal::new(&cx.global::<Journals>().folder);
+    open_piece(Some(file), journal, None, cx)
 }
 
 /// Show an empty page in the library.
 fn open_new(cx: &mut App) {
     match folder(cx) {
-        Some(folder) => in_library(folder, None, cx),
+        Some(folder) => in_library(folder, None, cx).detach(),
         None => {
             let missing = cx.global::<Settings>().folder.clone();
             open_welcome(missing, cx).detach();
@@ -180,18 +175,16 @@ fn ask_and_open(cx: &mut App) {
     });
     cx.spawn(async move |cx| {
         if let Ok(Ok(Some(paths))) = chosen.await {
-            cx.update(|cx| {
-                for path in paths {
-                    open(path, cx);
-                }
-            });
+            for path in paths {
+                cx.update(|cx| open(path, cx)).await;
+            }
         }
     })
     .detach();
 }
 
 /// Show `file`, or else an empty page, in the library.
-fn in_library(folder: PathBuf, file: Option<PathBuf>, cx: &mut App) {
+fn in_library(folder: PathBuf, file: Option<PathBuf>, cx: &mut App) -> Task<()> {
     for (window, root) in windows(cx) {
         if let Root::Library(view) = root {
             let _ = window.update(cx, |_, window, cx| {
@@ -201,10 +194,10 @@ fn in_library(folder: PathBuf, file: Option<PathBuf>, cx: &mut App) {
                 });
                 window.activate_window();
             });
-            return;
+            return Task::ready(());
         }
     }
-    open_library(folder, file, vec![], cx).detach();
+    open_library(folder, file, vec![], cx)
 }
 
 /// Ask for the folder that the writer keeps their pieces in.
@@ -340,7 +333,8 @@ pub fn handle_commands(cx: &mut App) {
 /// Like the editor's own commands, these do nothing in the middle of a word:
 /// it would become text on the page that is left.
 fn command(run: fn(&mut App), cx: &mut App) {
-    // As in `open`.
+    // GPUI is still busy with the window that the keys went to, which can't be
+    // asked anything until this has returned.
     cx.defer(move |cx| {
         let front = cx.active_window();
         let composing = front.and_then(|window| {
@@ -357,7 +351,7 @@ fn command(run: fn(&mut App), cx: &mut App) {
 
 /// Quit, unless a piece still needs the writer.
 fn quit(_: &Quit, cx: &mut App) {
-    // As in `open`.
+    // As in `command`.
     cx.defer(|cx| {
         let mut all = true;
         for window in cx.windows() {

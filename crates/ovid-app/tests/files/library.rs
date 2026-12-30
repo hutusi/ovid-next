@@ -259,27 +259,31 @@ fn a_second_ovid_takes_nothing_from_the_first(cx: &mut TestAppContext) {
     assert!(journal::take(journals.path()).unwrap().1.is_empty());
 }
 
-/// How many windows there are after opening `file`.
-fn after_opening(file: &Path, cx: &mut TestAppContext) -> usize {
-    cx.update(|cx| windows::open(file.to_owned(), cx));
+/// Choose `files` in the panel for it, and say how many windows there are then.
+fn after_opening(files: &[&Path], cx: &mut TestAppContext) -> usize {
+    let files = files.iter().map(|file| file.to_path_buf()).collect();
+    cx.update(|cx| cx.dispatch_action(&ovid_app::Open));
+    cx.run_until_parked();
+    cx.simulate_path_prompt_response(|_| Some(files));
     cx.run_until_parked();
     cx.windows().len()
 }
 
 #[gpui::test]
 fn a_file_has_one_window(cx: &mut TestAppContext) {
-    let folder = folder_with(&[("a.md", "甲")]);
+    let folder = folder_with(&[("a.md", "甲"), ("b.md", "乙")]);
     let elsewhere = folder_with(&[("c.md", "丙")]);
-    let journals = TempDir::new().unwrap();
     let c = elsewhere.path().join("c.md");
+    cx.update(windows::handle_commands);
     // One from elsewhere comes without the library.
-    let windows = start(Some(folder.path()), journals.path(), Some(c.clone()), cx);
+    let nowhere = Path::new("/nowhere");
+    let windows = start(Some(folder.path()), nowhere, Some(c.clone()), cx);
     assert!(windows[0].downcast::<PieceView>().is_some());
     assert_eq!(windows.len(), 1);
-    assert_eq!(after_opening(&c, cx), 1);
-    assert_eq!(after_opening(&folder.path().join("a.md"), cx), 2);
+    let (a, b) = (folder.path().join("a.md"), folder.path().join("b.md"));
+    assert_eq!(after_opening(&[&c, &b, &a], cx), 2);
     fs::create_dir(folder.path().join("文章")).unwrap();
-    assert_eq!(after_opening(&folder.path().join("文章/../a.md"), cx), 2);
+    assert_eq!(after_opening(&[&folder.path().join("文章/../a.md")], cx), 2);
     let library = cx.windows()[1];
     let (view, cx) = enter(library, cx);
     assert_eq!(page_and_name(&view, cx).0, "甲");
