@@ -13,12 +13,16 @@ const IN_ONE: usize = 3;
 /// How much of a line is shown before the words, and in all, in characters.
 const BEFORE: usize = 16;
 const SHOWN: usize = 160;
+/// What Markdown may have between two characters that are read as one word.
+const MARKS: &str = r"(?:[*_~`$\\\[]|\](?:\([^)\n]*\))?)*";
 
 /// The words to find, which can be in any order. Capital letters are the same as
 /// small ones.
 pub struct Query {
     words: Vec<Regex>,
     any: Regex,
+    /// The words as they may be in Markdown.
+    marked: Vec<Regex>,
 }
 
 /// A line with the words in it.
@@ -52,13 +56,19 @@ impl Line {
 impl Query {
     /// The words in `text`. It fails only if they are far too long.
     pub fn new(text: &str) -> Result<Self, Error> {
-        let mut words: Vec<_> = text.split_whitespace().map(regex::escape).collect();
+        let mut words: Vec<_> = text.split_whitespace().collect();
         // Of two that begin the same, the longer one is marked.
         words.sort_by_key(|word| std::cmp::Reverse(word.len()));
         let regex = |word: &str| RegexBuilder::new(word).case_insensitive(true).build();
+        let plain: Vec<_> = words.iter().map(|word| regex::escape(word)).collect();
+        let marked = words.iter().map(|word| {
+            let characters = word.chars().map(|c| regex::escape(&c.to_string()));
+            characters.collect::<Vec<_>>().join(MARKS)
+        });
         Ok(Self {
-            any: regex(&words.join("|"))?,
-            words: words.iter().map(|w| regex(w)).collect::<Result<_, _>>()?,
+            any: regex(&plain.join("|"))?,
+            words: plain.iter().map(|w| regex(w)).collect::<Result<_, _>>()?,
+            marked: marked.map(|w| regex(&w)).collect::<Result<_, _>>()?,
         })
     }
 
@@ -69,6 +79,11 @@ impl Query {
     /// Whether `text` has all the words.
     pub fn is_in(&self, text: &str) -> bool {
         self.words.iter().all(|word| word.is_match(text))
+    }
+
+    /// Whether `markdown` can have all the words once it is read.
+    fn may_be_in(&self, markdown: &str) -> bool {
+        self.marked.iter().all(|word| word.is_match(markdown))
     }
 
     /// Where any of the words are in `text`.
@@ -88,7 +103,7 @@ impl Query {
     /// The first `most` lines with the words in them. Names and front matter are
     /// left out, and so is what isn't there to be read, such as tags.
     pub fn lines(&self, entries: &[Arc<Entry>], most: usize) -> Vec<Line> {
-        let entries = entries.iter().filter(|entry| self.is_in(&entry.text));
+        let entries = entries.iter().filter(|entry| self.may_be_in(&entry.text));
         let lines = entries.flat_map(|entry| self.lines_of(entry).take(IN_ONE));
         lines.take(most).collect()
     }
@@ -99,7 +114,7 @@ impl Query {
         let mut end = front_matter(text).map_or(0, |front| front.range.end);
         let mut named = false;
         // Lines without the longest word need no look at all.
-        let longest = self.words.iter().take(1);
+        let longest = self.marked.iter().take(1);
         let found = longest.flat_map(move |word| word.find_iter(text));
         found.filter_map(move |word| {
             if word.start() < end {
@@ -108,7 +123,7 @@ impl Query {
             let start = text.get(..word.start())?.rfind('\n').map_or(0, |at| at + 1);
             let line = text.get(start..)?.lines().next()?;
             end = start + line.len();
-            if !self.is_in(line) {
+            if !self.may_be_in(line) {
                 return None;
             }
             let plain = Plain::of(line);
@@ -236,6 +251,16 @@ mod tests {
             .unwrap()
             .lines(&pieces(&["一\n\na &amp; b"]), 9);
         assert_eq!(found[0].at.len(), "&amp;".len());
+    }
+
+    #[test]
+    fn words_are_found_across_marks() {
+        let line = "这是**写作**的[难处](http://a.b)和`代码`，*也*是~~乐趣~~。";
+        let entries = pieces(&[&format!("一\n\n{line}")]);
+        for words in ["写作的难处", "难处和代码", "是乐趣。", "也是 这是写作"] {
+            assert_eq!(lines(words, &entries).len(), 1, "{words}");
+        }
+        assert!(lines("**写作**的", &entries).is_empty());
     }
 
     /// What is in the middle isn't seen, and would be gone with the next key.

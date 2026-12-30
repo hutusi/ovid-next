@@ -101,8 +101,8 @@ all of them, and so is a new one while it is on the page.
 **Find** (`find.rs` in both `ovid-library` and `ovid-app`) looks through the text
 of every entry on each key press, without a pause or a task in the background:
 the text is there from the last look, and 60 MB of real writing take less than
-10 ms. (Words that every piece has, but never on one line, take twice that.) So
-Enter always means the row one sees. What isn't saved yet is saved when Find
+20 ms. So Enter always means the row one sees. It looks for lines in which the
+words could be once Markdown's marks are gone, and reads only those. What isn't saved yet is saved when Find
 opens, and is found then. A page can still say something else than its file did,
 so a found line is looked for once more on the page (`Line::place_in`). Either
 exactly the words that were found are selected then, or nothing. The field is
