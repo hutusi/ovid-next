@@ -2,7 +2,8 @@
 
 use crate::front_matter::{after_key, front_matter, FrontMatterKind};
 use crate::tags::only_tags;
-use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+use pulldown_cmark::{CowStr, Event, Parser, Tag, TagEnd};
+use std::ops::Range;
 
 /// How much of a piece is read for this, in bytes.
 const HEAD: usize = 2000;
@@ -42,23 +43,25 @@ pub fn plain(line: &str) -> String {
     lines(line.trim()).join(" ")
 }
 
+/// Whether what is at `at` in `line` can be read there. Addresses can't, for one.
+pub fn is_read(line: &str, at: Range<usize>) -> bool {
+    let indent = line.len() - line.trim_start().len();
+    let parts: Vec<_> = parts(line.trim())
+        .filter(|(text, _)| text.is_some())
+        .map(|(_, part)| part.start + indent..part.end + indent)
+        .collect();
+    // One word can be in several parts, as those in `a_b` are.
+    let is_in_one = |at| parts.iter().any(|part| part.contains(&at));
+    is_in_one(at.start) && is_in_one(at.end.saturating_sub(1))
+}
+
 /// The lines of `markdown` as they are read, without empty ones.
 fn lines(markdown: &str) -> Vec<String> {
     let mut lines = vec![String::new()];
-    // How many things we are in that aren't read as text.
-    let mut hidden = 0;
-    for event in Parser::new_ext(markdown, crate::dialect_options()) {
-        match event {
-            Event::Start(Tag::Image { .. } | Tag::CodeBlock(_) | Tag::HtmlBlock) => hidden += 1,
-            Event::End(TagEnd::Image | TagEnd::CodeBlock | TagEnd::HtmlBlock) => hidden -= 1,
-            Event::Start(Tag::Emphasis | Tag::Strong | Tag::Strikethrough | Tag::Link { .. }) => {}
-            Event::Start(_) | Event::SoftBreak | Event::HardBreak => lines.push(String::new()),
-            Event::Text(t) | Event::Code(t) | Event::InlineMath(t) if hidden == 0 => {
-                if let Some(line) = lines.last_mut() {
-                    line.push_str(&t);
-                }
-            }
-            _ => {}
+    for (text, _) in parts(markdown) {
+        match (text, lines.last_mut()) {
+            (Some(text), Some(line)) => line.push_str(&text),
+            _ => lines.push(String::new()),
         }
     }
     let lines = lines.iter().map(|line| line.trim());
@@ -66,6 +69,33 @@ fn lines(markdown: &str) -> Vec<String> {
         .filter(|line| !line.is_empty() && !only_tags(line))
         .map(str::to_owned)
         .collect()
+}
+
+/// The parts of `markdown` that are read, and where they are. There is no text
+/// where a new line begins.
+fn parts(markdown: &str) -> impl Iterator<Item = (Option<CowStr<'_>>, Range<usize>)> {
+    // How many things we are in that aren't read as text.
+    let mut hidden = 0;
+    let events = Parser::new_ext(markdown, crate::dialect_options()).into_offset_iter();
+    events.filter_map(move |(event, at)| {
+        let text = match event {
+            Event::Start(Tag::Image { .. } | Tag::CodeBlock(_) | Tag::HtmlBlock) => {
+                hidden += 1;
+                return None;
+            }
+            Event::End(TagEnd::Image | TagEnd::CodeBlock | TagEnd::HtmlBlock) => {
+                hidden -= 1;
+                return None;
+            }
+            Event::Start(Tag::Emphasis | Tag::Strong | Tag::Strikethrough | Tag::Link { .. }) => {
+                return None;
+            }
+            Event::Start(_) | Event::SoftBreak | Event::HardBreak => None,
+            Event::Text(t) | Event::Code(t) | Event::InlineMath(t) if hidden == 0 => Some(t),
+            _ => return None,
+        };
+        Some((text, at))
+    })
 }
 
 /// The title that front matter gives, if it is on one line.

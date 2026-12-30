@@ -2,7 +2,7 @@
 
 use crate::folder::Entry;
 use ovid_markdown::front_matter::front_matter;
-use ovid_markdown::gist::plain;
+use ovid_markdown::gist::{is_read, plain};
 use regex::{Error, Regex, RegexBuilder};
 use std::ops::Range;
 use std::sync::Arc;
@@ -87,7 +87,8 @@ impl Query {
             if read == entry.gist.title || !self.is_in(&read) {
                 return None;
             }
-            let first = self.any.find(line)?.range();
+            let mut marks = self.marks(line).into_iter();
+            let first = marks.find(|mark| is_read(line, mark.clone()))?;
             Some(Line {
                 entry: entry.clone(),
                 at: start + first.start..start + first.end,
@@ -166,6 +167,23 @@ mod tests {
         let at = |n: usize| entries[0].text.get(found[n].at.clone());
         assert_eq!((at(0), at(1)), (Some("写作"), Some("写作")));
         assert_eq!(found[0].at.start, text.find("写作**").unwrap());
+    }
+
+    #[test]
+    fn the_place_is_that_of_the_word_one_reads() {
+        for (before, after) in [
+            ("[site](http://needle.org) and ", "."),
+            ("![needle](a) <!-- needle --> a_", "_b"),
+            ("  - **a** `x", "`"),
+            ("&amp; \\* ", " "),
+        ] {
+            let text = format!("一\n\n{before}needle{after}\n");
+            let found = Query::new("needle").unwrap().lines(&pieces(&[&text]), 9);
+            let [line] = &found[..] else {
+                panic!("{} lines in {text}", found.len());
+            };
+            assert_eq!(Some(line.at.start), text.rfind("needle"), "{text}");
+        }
     }
 
     #[test]
