@@ -23,7 +23,7 @@ fn start(
 }
 
 /// The library in `folder`, and its window.
-fn library<'a>(
+pub fn library<'a>(
     folder: &TempDir,
     cx: &'a mut TestAppContext,
 ) -> (Entity<LibraryView>, &'a mut VisualTestContext) {
@@ -63,7 +63,7 @@ fn is_listed(name: &'static str, cx: &mut VisualTestContext) -> bool {
     cx.debug_bounds(name).is_some()
 }
 
-fn folder_with(pieces: &[(&str, &str)]) -> TempDir {
+pub fn folder_with(pieces: &[(&str, &str)]) -> TempDir {
     let folder = TempDir::new().unwrap();
     for (name, text) in pieces {
         fs::write(folder.path().join(name), text).unwrap();

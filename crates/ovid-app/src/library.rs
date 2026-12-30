@@ -114,6 +114,11 @@ impl LibraryView {
         &self.shown
     }
 
+    /// Every piece that is open, on the page or behind it.
+    pub fn open(&self) -> &[Entity<PieceView>] {
+        &self.open
+    }
+
     // What is in the folder.
 
     /// See what is in the folder now.

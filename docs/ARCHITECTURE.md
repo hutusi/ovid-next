@@ -146,6 +146,7 @@ once: each holds a lock, and only one that is alone takes what it finds.
 | `ovid-app/tests/files/main.rs` | A piece and its file: saving, conflicts, closing |
 | `ovid-app/tests/files/library.rs` | The library, and which window a file is shown in |
 | `ovid-app/tests/files/any_order.rs` | All of that in random order, with saves left halfway and Ovid ending at any moment |
+| `ovid-app/tests/files/many_pieces.rs` | The same between several pieces in the library |
 
 What the tests can't show is how a real input method feels. That has to be tried
 by hand. They don't watch the folder either, because macOS tells of changes

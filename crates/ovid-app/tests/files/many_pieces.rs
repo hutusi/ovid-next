@@ -1,0 +1,225 @@
+//! Several pieces in the library, in any order: no words are ever lost.
+
+use super::any_order::own_character;
+use super::library::{folder_with, library};
+use super::*;
+use gpui::Action;
+use ovid_app::library::LibraryView;
+use ovid_app::{New, windows};
+use proptest::prelude::*;
+use proptest::test_runner::{TestCaseError, TestRunner};
+use std::collections::HashSet;
+
+#[derive(Debug, Clone)]
+enum Step {
+    New,
+    /// Show one of the files there are.
+    Open(usize),
+    /// Every word is a character that only this step has.
+    Type,
+    Compose,
+    Accept,
+    Undo,
+    Save,
+    Run(usize),
+    Pass(u64),
+    DiskFails(bool),
+    /// Another app writes a file.
+    Write(usize),
+    Look,
+    Close,
+}
+
+fn step() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        2 => Just(Step::New),
+        5 => (0usize..4).prop_map(Step::Open),
+        6 => Just(Step::Type),
+        2 => Just(Step::Compose),
+        1 => Just(Step::Accept),
+        2 => Just(Step::Undo),
+        1 => Just(Step::Save),
+        3 => (1usize..4).prop_map(Step::Run),
+        3 => (1u64..1500).prop_map(Step::Pass),
+        1 => any::<bool>().prop_map(Step::DiskFails),
+        2 => (0usize..4).prop_map(Step::Write),
+        2 => Just(Step::Look),
+        1 => Just(Step::Close),
+    ]
+}
+
+struct Model {
+    folder: TempDir,
+    view: Entity<LibraryView>,
+    cx: VisualTestContext,
+    /// The words that somebody has written, here or in another app, and hasn't
+    /// taken back or replaced.
+    words: HashSet<char>,
+    /// What the input method shows, and nobody has made text yet.
+    unfinished: Option<char>,
+}
+
+impl Model {
+    fn paths(&self) -> Vec<PathBuf> {
+        let names = files(&self.folder).into_iter();
+        let names = names.filter(|name| !name.starts_with('.'));
+        names.map(|name| self.folder.path().join(name)).collect()
+    }
+
+    fn shown(&mut self) -> Entity<PieceView> {
+        self.view.read_with(&self.cx, |v, _| v.shown().clone())
+    }
+
+    fn pages(&mut self) -> String {
+        self.view.read_with(&self.cx, |v, cx| {
+            let text = |piece: &Entity<PieceView>| piece.read(cx).editor().read(cx).text();
+            v.open().iter().map(text).collect()
+        })
+    }
+
+    /// Whoever wrote `text` doesn't want it any more.
+    fn give_up(&mut self, text: &str) {
+        self.words.retain(|word| !text.contains(*word));
+    }
+
+    fn undo(&mut self) {
+        let before = self.pages();
+        self.cx.dispatch_action(actions::Undo);
+        let after = self.pages();
+        let gone: String = before.chars().filter(|c| !after.contains(*c)).collect();
+        self.give_up(&gone);
+    }
+
+    /// Close the window, or show a piece that needs the writer. Like a click in
+    /// the list, that ends the word.
+    fn close(&mut self) -> bool {
+        let page = self.shown();
+        let closes = self.cx.simulate_close();
+        if self.shown() != page {
+            self.unfinished = None;
+        }
+        closes
+    }
+
+    /// Answer the question on the page, if there is one, so that it is kept.
+    fn answer(&mut self) {
+        self.cx.run_until_parked();
+        for answer in ["keep_mine", "replace"] {
+            if self.cx.debug_bounds(answer).is_some() {
+                let path = self
+                    .shown()
+                    .read_with(&self.cx, |v, _| v.path().map(on_disk));
+                self.give_up(&path.unwrap());
+                return press(answer, &mut self.cx);
+            }
+        }
+    }
+
+    fn check(&mut self, closes: bool) -> Result<(), TestCaseError> {
+        let on_disk: String = self.paths().iter().map(|path| on_disk(path)).collect();
+        let pages = self.pages();
+        for word in &self.words {
+            let kept = on_disk.contains(*word) || !closes && pages.contains(*word);
+            prop_assert!(
+                kept,
+                "{word} is lost; on disk: {on_disk}, on pages: {pages}"
+            );
+        }
+        let unfinished = self.unfinished.filter(|word| on_disk.contains(*word));
+        prop_assert!(unfinished.is_none(), "saved in the middle of a word");
+        let paths = self.view.read_with(&self.cx, |v, cx| {
+            let path = |piece: &Entity<PieceView>| piece.read(cx).path().map(Path::to_owned);
+            v.open().iter().filter_map(path).collect::<Vec<_>>()
+        });
+        let different: HashSet<_> = paths.iter().collect();
+        prop_assert!(different.len() == paths.len(), "on two pages: {paths:?}");
+        Ok(())
+    }
+}
+
+#[test]
+fn no_words_are_lost_between_pieces() {
+    let cases = prop::collection::vec(step(), 1..40);
+    if let Err(e) = TestRunner::default().run(&cases, play) {
+        panic!("{e}");
+    }
+}
+
+fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
+    let folder = folder_with(&[("a.md", "甲"), ("b.md", "乙")]);
+    let mut single = TestAppContext::single();
+    single.update(windows::handle_commands);
+    let (view, cx) = library(&folder, &mut single);
+    let mut model = Model {
+        folder,
+        view,
+        cx: cx.clone(),
+        words: HashSet::from(['甲', '乙']),
+        unfinished: None,
+    };
+    for (n, step) in steps.into_iter().enumerate() {
+        let name = format!("{step:?}");
+        let word = own_character(n);
+        let mut closes = false;
+        let paths = model.paths();
+        match step {
+            Step::New => model.cx.dispatch_action(New),
+            Step::Open(n) => {
+                // Like a click, this ends the word.
+                model.unfinished = None;
+                let path = paths[n % paths.len()].clone();
+                let open = |cx: &mut gpui::App| windows::open(path, cx).detach();
+                model.cx.update(|_, cx| cx.defer(open));
+            }
+            Step::Type => {
+                commit(&model.shown(), &word.to_string(), &mut model.cx);
+                model.words.insert(word);
+                model.unfinished = None;
+            }
+            Step::Compose => {
+                compose(&model.shown(), &word.to_string(), &mut model.cx);
+                model.unfinished = Some(word);
+            }
+            Step::Accept => {
+                model.unfinished = None;
+                let editor = model
+                    .shown()
+                    .read_with(&model.cx, |v, _| v.editor().clone());
+                editor.update_in(&mut model.cx, |e, window, cx| e.unmark_text(window, cx));
+            }
+            Step::Undo => model.undo(),
+            Step::Save => at_once(&mut model.cx, vec![Save.boxed_clone()]),
+            Step::Run(tasks) => {
+                for _ in 0..tasks {
+                    model.cx.executor().tick();
+                }
+            }
+            Step::Pass(ms) => model.cx.executor().advance_clock(Duration::from_millis(ms)),
+            Step::DiskFails(fails) => allow(model.folder.path(), !fails),
+            Step::Write(n) => {
+                let path = &paths[n % paths.len()];
+                model.give_up(&on_disk(path));
+                fs::write(path, word.to_string()).unwrap();
+                model.words.insert(word);
+            }
+            Step::Look => model.view.update(&mut model.cx, |v, cx| v.look(cx)),
+            Step::Close => closes = model.close(),
+        }
+        model
+            .check(closes)
+            .map_err(|e| TestCaseError::fail(format!("after step {n}, {name}: {e}")))?;
+    }
+    // In the end everything can be closed, and is in a file.
+    allow(model.folder.path(), true);
+    for round in 0.. {
+        prop_assert!(round < 12, "it can't be closed");
+        if model.close() {
+            break;
+        }
+        model.answer();
+        wait(&mut model.cx);
+    }
+    model.check(true)?;
+    single.quit();
+    Ok(())
+}

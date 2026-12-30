@@ -3,6 +3,7 @@
 
 mod any_order;
 mod library;
+mod many_pieces;
 
 use gpui::{
     ClipboardItem, Entity, EntityInputHandler as _, KeyBinding, TestAppContext, VisualTestContext,

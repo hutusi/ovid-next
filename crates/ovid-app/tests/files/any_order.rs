@@ -77,7 +77,7 @@ fn step() -> impl Strategy<Value = Step> {
 }
 
 /// What a word being composed has in place of `x`, in step `n`.
-fn own_character(n: usize) -> char {
+pub fn own_character(n: usize) -> char {
     char::from_u32(0x4e00 + n as u32).unwrap()
 }
 
