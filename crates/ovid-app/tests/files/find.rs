@@ -223,6 +223,43 @@ fn the_pick_moves_with_its_row(cx: &mut TestAppContext) {
     }
 }
 
+/// Without waiting for its first save.
+#[gpui::test]
+fn a_new_piece_is_found_at_once(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let (view, cx) = find(&folder, cx);
+    cx.simulate_keystrokes("escape");
+    cx.simulate_input("一 needle");
+    cx.dispatch_action(Find);
+    cx.simulate_input("needle");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(page_and_name(&view, cx).0, "一 needle");
+    assert_eq!(files(&folder), ["a.md", "一 needle.md"]);
+}
+
+/// Its file would be named anew at the next save.
+#[gpui::test]
+fn the_pick_stays_while_a_piece_gets_its_name(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲\n\nneedle")]);
+    let (view, cx) = find(&folder, cx);
+    cx.simulate_keystrokes("escape");
+    cx.dispatch_action(New);
+    let new = shown(&view, cx);
+    commit(&new, "一\n\nneedle 1\n\nneedle 2", cx);
+    wait(cx);
+    write_at(&new, 0, "新", cx);
+    cx.dispatch_action(Find);
+    cx.simulate_input("needle");
+    cx.simulate_keystrokes("down");
+    wait(cx);
+    assert_eq!(files(&folder), ["a.md", "新一.md"]);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(shown(&view, cx), new);
+    let editor = new.read_with(cx, |v, _| v.editor().clone());
+    let (at, text) = editor.read_with(cx, |e, _| (e.selection(), e.text()));
+    assert_eq!(text.get(at.start..), Some("needle 2"));
+}
+
 /// Right after the start, the folder has not been looked at yet.
 #[gpui::test]
 fn find_shows_what_is_there_once_it_is_known(cx: &mut TestAppContext) {

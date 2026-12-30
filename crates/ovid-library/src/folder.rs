@@ -31,16 +31,6 @@ impl Entry {
             title => title,
         }
     }
-
-    /// The same piece, saying `text` now.
-    pub fn saying(&self, text: String) -> Self {
-        Self {
-            gist: gist(&text),
-            tags: tags::of(&text),
-            text,
-            ..self.clone()
-        }
-    }
 }
 
 /// What is in the writer's folder.

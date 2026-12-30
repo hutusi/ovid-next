@@ -287,12 +287,15 @@ impl PieceView {
         let left = (since + SAVE_WITHIN).saturating_duration_since(now);
         self.save_later = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_AFTER.min(left)).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.editor.read(cx).is_dirty() {
-                    this.save(cx);
-                }
-            });
+            let _ = this.update(cx, Self::save_waiting);
         }));
+    }
+
+    /// Save what only waits for the writer to pause.
+    pub fn save_waiting(&mut self, cx: &mut Context<Self>) {
+        if self.save_later.is_some() && self.editor.read(cx).is_dirty() {
+            self.save(cx);
+        }
     }
 
     /// Whether only the writer can say where the piece is to be kept.
