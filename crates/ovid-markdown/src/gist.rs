@@ -60,13 +60,17 @@ impl Plain {
         plain
     }
 
-    /// Where in the line `at` in the text comes from: all of `&amp;` for a `&`.
+    /// Where in the line `at` in the text comes from: all of `&amp;` for a `&`. If
+    /// there is something in the middle that isn't read, such as an address, it is
+    /// only where that begins, so that nobody writes over what they can't see.
     pub fn source(&self, at: Range<usize>) -> Option<Range<usize>> {
         let part = |at| self.parts.iter().find(|(text, _)| text.contains(&at));
-        let (text, line) = part(at.start)?;
-        let start = line.start + at.start - text.start;
-        let (text, line) = part(at.end.checked_sub(1)?)?;
-        Some(start..line.end - (text.end - at.end))
+        let first = part(at.start)?;
+        let last = part(at.end.checked_sub(1)?)?;
+        let start = first.1.start + at.start - first.0.start;
+        let end = last.1.end - (last.0.end - at.end);
+        let is_whole = first == last || end - start == at.len();
+        Some(start..if is_whole { end } else { start })
     }
 }
 

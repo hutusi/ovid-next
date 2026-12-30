@@ -232,6 +232,21 @@ mod tests {
         assert_eq!(found[0].at.len(), "&amp;".len());
     }
 
+    /// What is in the middle isn't seen, and would be gone with the next key.
+    #[test]
+    fn words_with_marks_in_them_are_not_a_place_to_write_over() {
+        for (line, words, there) in [
+            ("[Open](https://openai.com)AI", "openai", "Open]"),
+            ("foo![pic](figure.png)bar foobar", "foobar", "foo!"),
+            ("**写**作和写作", "写作", "写**"),
+        ] {
+            let text = format!("一\n\n{line}");
+            let found = Query::new(words).unwrap().lines(&pieces(&[&text]), 9);
+            let start = text.find(there).unwrap();
+            assert_eq!(found[0].at, start..start, "{line}");
+        }
+    }
+
     #[test]
     fn the_place_goes_where_its_line_goes() {
         let text = "一\n\n写作\n\n再写作\n\n写作";
