@@ -2,7 +2,7 @@
 
 use super::library::{folder_with, is_listed, library, shown};
 use super::*;
-use gpui::{Focusable as _, px, size};
+use gpui::{Bounds, Focusable as _, Pixels, px, size};
 use gpui_kit::component::input::InputState;
 use ovid_app::{Find, FindInPiece, bind_keys, settings, windows};
 
@@ -53,6 +53,17 @@ fn state(view: &Entity<PieceView>, cx: &mut VisualTestContext) -> String {
 fn count(view: &Entity<PieceView>, cx: &mut VisualTestContext) -> (Option<usize>, usize) {
     cx.run_until_parked();
     view.read_with(cx, |v, cx| v.editor().read(cx).count_found())
+}
+
+/// Where the caret is in the window.
+fn caret(view: &Entity<PieceView>, cx: &mut VisualTestContext) -> Bounds<Pixels> {
+    cx.run_until_parked();
+    let editor = view.read_with(cx, |v, _| v.editor().clone());
+    editor.update_in(cx, |e, window, cx| {
+        let here = e.selected_text_range(false, window, cx).unwrap().range;
+        e.bounds_for_range(here, Bounds::default(), window, cx)
+            .unwrap()
+    })
 }
 
 fn has_page(view: &Entity<PieceView>, cx: &mut VisualTestContext) -> bool {
@@ -327,4 +338,19 @@ fn the_panel_fits_a_small_window(cx: &mut TestAppContext) {
         let button = cx.debug_bounds(button).unwrap();
         assert!(panel.contains(&button.origin) && panel.contains(&button.bottom_right()));
     }
+    // What was found is below it, even at the top of the page.
+    cx.simulate_input("作");
+    assert_eq!(count(&view, cx), (Some(1), 1));
+    cx.simulate_keystrokes("escape");
+    let at_top = caret(&view, cx);
+    cx.simulate_keystrokes("cmd-f");
+    cx.run_until_parked();
+    let moved = caret(&view, cx);
+    assert!(
+        moved.top() > panel.bottom() && moved.bottom() < px(320.),
+        "{moved:?}"
+    );
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(caret(&view, cx), at_top);
 }

@@ -203,7 +203,8 @@ pub struct Editor {
 pub(crate) const PAD_TOP: f32 = 36.0;
 
 /// How far from the edges of the view the caret stays while something is looked
-/// for: the panel for that is in front of the top of the page.
+/// for: the panel for that is in front of the top of the page. That much is above
+/// the first line then, too, or nothing could bring it out from behind the panel.
 const BELOW_PANEL: f32 = 120.0;
 
 /// How much of what comes before the first difference is in view.
@@ -1046,7 +1047,11 @@ impl Editor {
             }
         }
         if self.top.line == 0 {
-            self.top.y = self.top.y.max(-PAD_TOP);
+            let above = match self.search {
+                Some(_) => BELOW_PANEL,
+                None => PAD_TOP,
+            };
+            self.top.y = self.top.y.max(-above);
         }
         self.pin_top();
     }
@@ -1083,32 +1088,24 @@ impl Editor {
             Some(_) => BELOW_PANEL,
             None => height,
         };
-        let margin = margin.min(self.view.height / 4.0);
-
-        if line < self.top.line || (line == self.top.line && from - margin < self.top.y) {
-            self.top = Top {
-                line,
-                y: from - margin,
-            };
-            self.settle(ts);
-            return;
-        }
-        // How far below the view's top the row ends. A caret far down is
-        // reached from its own line, not by measuring all between.
-        let limit = self.view.height - margin;
-        let mut bottom = from + height - self.top.y;
+        // Where the row is from the view's top. A caret far down is reached from its
+        // own line, not by measuring all between.
+        let limit = self.view.height - margin.min(self.view.height / 4.0) - height;
+        let mut y = from - self.top.y;
         let mut above = self.top.line;
-        while above < line && bottom <= limit {
-            bottom += self.height(above, ts);
+        while above < line && y <= limit {
+            y += self.height(above, ts);
             above += 1;
         }
-        if bottom > limit {
-            self.top = Top {
-                line,
-                y: from + height - limit,
-            };
-            self.settle(ts);
-        }
+        let y = if line < self.top.line || y < margin {
+            margin
+        } else if y > limit {
+            limit
+        } else {
+            return;
+        };
+        self.top = Top { line, y: from - y };
+        self.settle(ts);
     }
 
     /// The caret position nearest to a point, `x` from the column's left

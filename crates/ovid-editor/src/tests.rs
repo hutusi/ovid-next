@@ -948,32 +948,23 @@ fn what_is_found_follows_the_page(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn found_words_are_not_behind_the_panel(cx: &mut TestAppContext) {
-    let mut text = "写\n\n".to_owned();
-    text.push_str(&"一段话。\n\n".repeat(40));
-    text.push_str("写\n\n");
-    text.push_str(&"一段话。\n\n".repeat(40));
+    let near = "写\n\n".repeat(30);
+    let text = format!("{near}{}{near}", "一段话。\n\n".repeat(40));
     let (e, cx) = open(&text, cx);
-    for _ in 0..2 {
-        look_for(&e, "写", cx);
-        // Down to the second, and up to it from the end.
-        for at in [0, text.len()] {
-            e.update(cx, |e, cx| e.place_caret(at, cx));
-            cx.run_until_parked();
-            match at {
-                0 => e.update(cx, |e, cx| {
-                    e.go_to_next(cx);
-                    e.go_to_next(cx);
-                }),
-                _ => e.update(cx, Editor::go_to_previous),
-            }
+    look_for(&e, "写", cx);
+    // All of them, from the very first row on, and back.
+    for step in [Editor::go_to_next, Editor::go_to_previous] {
+        for _ in 0..60 {
             cx.run_until_parked();
             let y = e.read_with(cx, |e, _| e.caret_y).unwrap();
             assert!((100.0..=480.0).contains(&y), "{y}");
+            e.update(cx, step);
         }
     }
+    cx.run_until_parked();
     // They are drawn, and not as a selection with buttons.
     e.read_with(cx, |e, _| {
-        assert_eq!((e.found_here.len(), e.found.len()), (1, 0));
+        assert!(e.found_here.len() == 1 && !e.found.is_empty());
         assert!(e.selected.is_empty());
     });
 }
