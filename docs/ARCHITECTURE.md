@@ -97,9 +97,10 @@ each change of the text: 100,000 字 take about 10 ms. Markdown's marks are left
 whether the page shows them or not. Words with a mark in the middle, as where
 something bold ends, are found, but not replaced. Nor is anything that the parser
 doesn't take for text (`ovid_markdown::words`): addresses and their names, the number of
-a list, the line below the head of a table, front matter. So a replacement can't change
-how a piece is built. The parser is asked for the whole piece, once words are to be
-replaced. Which of the places found the writer is at is no more than what is selected.
+a list, the line below the head of a table, front matter. So a replacement leaves a piece
+built as it was, but for the rare cases in `AGENTS.md`. The parser is asked for the
+whole piece, once words are to be replaced. Which of the places found the writer is at
+is no more than what is selected.
 
 Lines that are not on screen are not laid out. The scroll position is a line and
 a distance from its top, so an edit further up doesn't move what is being read.

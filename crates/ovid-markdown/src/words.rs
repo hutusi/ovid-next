@@ -44,27 +44,29 @@ pub fn not_words(text: &str) -> Vec<Range<usize>> {
     let (mut end, mut is_name) = (0, vec![]);
     for (event, range) in Parser::new_ext(body, dialect_options()).into_offset_iter() {
         let range = range.start + front..range.end + front;
-        let is_words = match event {
+        let words = match event {
             Event::Start(Tag::Link { link_type, .. } | Tag::Image { link_type, .. }) => {
                 is_name.push(!matches!(link_type, LinkType::Inline | LinkType::Reference));
-                false
+                continue;
             }
             Event::End(TagEnd::Link | TagEnd::Image) => {
                 is_name.pop();
-                false
+                continue;
             }
             Event::Start(Tag::HtmlBlock) => {
-                all.extend(find(&TAG, range.clone()));
-                false
+                all.extend(find(&TAG, range));
+                continue;
             }
             // It says `&` where the piece has `&amp;`.
-            Event::Text(words) => text.get(range.clone()) == Some(&words),
-            Event::Code(_) | Event::InlineMath(_) | Event::DisplayMath(_) | Event::Html(_) => true,
-            _ => false,
+            Event::Text(words) if text.get(range.clone()) == Some(&words) => range,
+            Event::Code(_) | Event::Html(_) => range,
+            Event::InlineMath(_) => range.start + 1..range.end - 1,
+            Event::DisplayMath(_) => range.start + 2..range.end - 2,
+            _ => continue,
         };
-        if is_words && !is_name.contains(&true) {
-            all.push(end..range.start);
-            end = range.end;
+        if !is_name.contains(&true) {
+            all.push(end..words.start);
+            end = words.end;
         }
     }
     all.push(end..text.len());
@@ -161,7 +163,7 @@ mod tests {
             assert_eq!(replaced(text, "写", "画"), left);
         }
         // Nor are signs that say how it is built.
-        let text = "---\na: \"b, c\"\n---\n1. a: \"b, c\" - 1.\n\n[^1]: x\n\n|a|\n|:-|\n|-|\n\n- [x] x &amp;";
+        let text = "---\na: \"b, c\"\n---\n1. a: \"b, c\" - 1.\n\n[^1]: x\n\n|a|\n|:-|\n|-|\n\n- [x] x &amp; $9\n\n$x$ $$x$$";
         for (from, with, left) in [
             (":", "：", text.replace("1. a:", "1. a：")),
             (",", "，", text.replace("1. a: \"b,", "1. a: \"b，")),
@@ -172,7 +174,14 @@ mod tests {
                 "–",
                 text.replace("\" - 1", "\" – 1").replace("\n|-|", "\n|–|"),
             ),
-            ("x", "y", text.replace(": x", ": y").replace("] x", "] y")),
+            (
+                "x",
+                "y",
+                text.replace(": x", ": y")
+                    .replace("] x", "] y")
+                    .replace("$x", "$y"),
+            ),
+            ("$", "¥", text.replace("$9", "¥9")),
             ("a", "e", text.replace("1. a", "1. e").replace("|a|", "|e|")),
         ] {
             assert_eq!(replaced(text, from, with), left);
@@ -207,7 +216,7 @@ mod tests {
         fn a_piece_is_built_as_before(
             parts in prop::collection::vec(prop::sample::select(vec![
                 "写", "x", "1", "1. ", "2) ", ": ", ", ", ".", "-", "- ", "\"", " ", "\n", "\n\n",
-                "\r\n", "# ", "> ", "**", "*", "`", "~~", "$", "\\", "&amp;", "|",
+                "\r\n", "# ", "> ", "**", "*", "`", "~~", "$", "$x$", "$$x$$", "\\", "&amp;", "|",
                 "\n\n|x|\n|:-|\n|1-|\n", "---\n", "+++\n", "\na: x, \"1\"\n", "\n```x\nx: 1\n```\n",
                 "[", "]", "[x] ", "[x][x]", "![x][]", "](x-1.md \"x\")", "\n[x]: x.md \"x\"\n",
                 "[^1]", "\n[^1]: ", "[!NOTE]", "[[x]]", "<x-1.org:1>", "<https://a.org/x>",
@@ -215,7 +224,7 @@ mod tests {
             ]), 0..20),
             (from, with) in prop::sample::select(vec![
                 ("写", "画"), ("x", "y"), ("1", "一"), (":", "："), (",", "，"), (".", "。"),
-                ("-", "–"), ("\"", "“"),
+                ("-", "–"), ("\"", "“"), ("$", "¥"),
             ]),
         ) {
             let text = parts.concat();
