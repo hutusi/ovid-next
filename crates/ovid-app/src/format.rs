@@ -22,7 +22,7 @@ pub fn buttons_at_words(editor: Entity<Editor>, theme: Theme) -> impl IntoElemen
     // Only once the page is laid out is it known where the words are.
     let place = canvas(
         move |area, window, cx| {
-            let [first, last] = editor.update(cx, |e, _| e.selected_words(window))?;
+            let [first, last] = editor.read(cx).selected_words(window)?;
             let mut bar = bar(theme).into_any_element();
             let any = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
             let size = bar.layout_as_root(any, window, cx);

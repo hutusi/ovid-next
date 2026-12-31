@@ -325,16 +325,15 @@ impl Editor {
     /// The first and the last row in view of the words that are selected, once
     /// the page is drawn. None as long as the mouse is still selecting them,
     /// or if they are code or the like, where marks would be part of it.
-    pub fn selected_words(&mut self, window: &Window) -> Option<[Bounds<Pixels>; 2]> {
-        let line = self.buffer.line_of(self.selection().start);
-        let kind = self.page.kind(&self.buffer, line);
-        let is_prose = !matches!(
-            kind,
-            LineKind::Code | LineKind::Source | LineKind::FrontMatter
-        );
-        let is_done = self.drag.is_none() && !self.is_composing();
+    pub fn selected_words(&self, window: &Window) -> Option<[Bounds<Pixels>; 2]> {
         let rows = [*self.selected.first()?, *self.selected.last()?];
-        (is_prose && is_done && self.focus.is_focused(window)).then_some(rows)
+        let is_done = self.drag.is_none() && !self.is_composing();
+        let line = self.buffer.line_of(self.selection().start);
+        let is_prose = || {
+            let literal = self.page.literal_lines(&self.buffer, line..=line);
+            literal.is_empty()
+        };
+        (is_done && self.focus.is_focused(window) && is_prose()).then_some(rows)
     }
 
     /// Put the caret at `offset`, or as near as a caret can be.

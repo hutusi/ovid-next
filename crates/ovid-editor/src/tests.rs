@@ -517,7 +517,7 @@ fn selected_words_have_a_place(cx: &mut TestAppContext) {
         cx.run_until_parked();
         e.update_in(cx, |e, window, _| e.selected_words(window))
     };
-    let long = format!("第一段|\n\n{}\n\n```\ncode\n```", ["字"; 200].join("\n\n"));
+    let long = format!("第一段|\n\n{}", ["字"; 200].join("\n\n"));
     let (e, cx) = open(&long, cx);
     assert_eq!(place(&e, cx), None);
     cx.simulate_keystrokes("shift-left");
@@ -528,8 +528,16 @@ fn selected_words_have_a_place(cx: &mut TestAppContext) {
     let [first, last] = place(&e, cx).unwrap();
     assert!(first.top() < last.top() && last.top() < px(600.));
     // In code there is nothing to do with them.
-    cx.simulate_keystrokes("cmd-down up shift-left");
-    assert_eq!(place(&e, cx), None);
+    for text in [
+        "```\nco|de\n```",
+        "- 项\n\n  ```\n  co|de\n  ```",
+        "> | 甲乙 |\n> |-|\n> | 丙丁 |",
+    ] {
+        let caret = text.find('|').unwrap();
+        let (e, cx) = open(text, cx);
+        e.update(cx, |e, cx| e.select_range(caret + 1..caret + 2, cx));
+        assert_eq!(place(&e, cx), None, "{text}");
+    }
 }
 
 #[gpui::test]
