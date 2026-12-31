@@ -4,7 +4,7 @@
 //! address of a link or a picture isn't found. Where one is there to be read, as in
 //! `<https://a.org>`, it is found, but never changed with the rest.
 
-use crate::editor::Editor;
+use crate::editor::{Editor, is_control};
 use crate::page::Page;
 use gpui::Context;
 use ovid_text::{Buffer, TextChange};
@@ -208,7 +208,8 @@ impl Editor {
             self.go_to_next(cx);
             return false;
         };
-        self.replace(found.range, with, cx);
+        // As with a paste, nothing that can't be typed.
+        self.replace(found.range, &with.replace(is_control, ""), cx);
         self.go_to_found(cx);
         true
     }
@@ -219,8 +220,9 @@ impl Editor {
         if self.is_composing() {
             return false;
         }
+        let with = with.replace(is_control, "");
         let plain = self.all_found().iter().filter(|found| found.is_plain);
-        let edits: Vec<_> = plain.map(|found| (found.range.clone(), with)).collect();
+        let edits: Vec<_> = plain.map(|found| (found.range.clone(), &*with)).collect();
         let (before, mut caret) = (self.buffer.revision(), [self.selection().start]);
         let change = self.buffer.replace_all(&edits);
         debug_assert!(change.is_ok(), "{edits:?}");

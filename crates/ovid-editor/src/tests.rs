@@ -866,6 +866,16 @@ fn found_words_with_a_mark_in_them_are_left_as_they_are(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn nothing_is_put_there_that_cannot_be_typed(cx: &mut TestAppContext) {
+    // With it, Ovid would refuse to open the file again.
+    let (e, cx) = open("旧，旧", cx);
+    look_for(&e, "旧", cx);
+    e.update(cx, |e, cx| e.replace_found("新\0的", cx));
+    e.update(cx, |e, cx| e.replace_all_found("新\0的", cx));
+    assert_eq!(e.read_with(cx, |e, _| e.text()), "新的，新的");
+}
+
+#[gpui::test]
 fn no_address_is_changed(cx: &mut TestAppContext) {
     // As they are in real writing.
     let text = "旧rust，见https://rust.org，<https://rust.org>和[Rust][rust]。\n\n<img src=\"rust.png\">\n\n[rust]: https://rust.org \"Rust\"";
