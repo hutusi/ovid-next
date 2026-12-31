@@ -93,7 +93,8 @@ These can happen, but hardly ever do, and guarding against them costs more code
 than it is worth. Don't add any without a case from real use; a comment will do.
 
 - Another app writes the file in the last fraction of a millisecond of a save,
-  after Ovid has looked at it. Its text is then replaced.
+  after Ovid has looked at it. Its text is then replaced. So is that of a file which
+  it puts where Ovid is moving a piece to, in the same moment.
 - Another program changes Ovid's own `.~….tmp` file during a save.
 - A file keeps its permissions when Ovid saves it, and a new one has the usual
   ones, whatever the piece had before: after "Save it again", in a new place,
@@ -125,10 +126,12 @@ than it is worth. Don't add any without a case from real use; a comment will do.
   moment, as they can after a crash, want the same name. The second one gets another
   after a second. If the window is closed just then, it has to be closed again.
 - A page that a link leads to becomes a new piece when its file gets another name
-  and then the old one back.
+  and then the old one back. A link that is given its own name in other capitals
+  gets a number.
 - Undo moves what is at the path then, without asking whether it is the same file.
   Most apps save by putting a new file in place of the old one, so it is still the
-  piece. If a question has to be answered first, that Undo is used up.
+  piece. If a question has to be answered first, or the disk refuses, that Undo is
+  used up. What was in the Trash is still there.
 - If there is a folder where the file of a page would be, the Trash gets that, with
   all that is in it. Undo brings it back whole. It takes another app, or a start with
   the name of a file that isn't there and then a new folder called the same.
