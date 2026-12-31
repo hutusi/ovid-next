@@ -56,7 +56,7 @@ fn count(view: &Entity<PieceView>, cx: &mut VisualTestContext) -> (Option<usize>
 }
 
 /// Where the caret is in the window.
-fn caret(view: &Entity<PieceView>, cx: &mut VisualTestContext) -> Bounds<Pixels> {
+pub fn caret(view: &Entity<PieceView>, cx: &mut VisualTestContext) -> Bounds<Pixels> {
     cx.run_until_parked();
     let editor = view.read_with(cx, |v, _| v.editor().clone());
     editor.update_in(cx, |e, window, cx| {

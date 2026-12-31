@@ -24,6 +24,9 @@ gpui_platform = { version = "=0.3.0", default-features = false, features = ["fon
 anyhow = "1"
 proptest = "1"
 regex = "1"
+# The same as GPUI has.
+image = { version = "0.25", default-features = false }
+percent-encoding = "2"
 tempfile = "3"
 icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
 unicode-segmentation = "1.13"

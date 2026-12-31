@@ -7,12 +7,13 @@
 //! to the start of the line.
 
 use crate::breaks::{Advances, wrap};
+use crate::pictures::Picture;
 use crate::script::{self, Script};
 use crate::style::{Colors, LineKind, Metrics, PageStyle};
 use gpui::{
-    App, Bounds, Font, FontStyle, FontWeight, Hsla, Pixels, Point, ShapedLine, SharedString,
-    StrikethroughStyle, TextAlign, TextRun, UnderlineStyle, Window, WindowTextSystem, fill, font,
-    point, px, size,
+    App, Bounds, Corners, Font, FontStyle, FontWeight, Hsla, Pixels, Point, ShapedLine,
+    SharedString, StrikethroughStyle, TextAlign, TextRun, UnderlineStyle, Window, WindowTextSystem,
+    fill, font, point, px, size,
 };
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
@@ -59,6 +60,8 @@ pub struct LineSpec {
     pub active: bool,
     /// The writer is in another paragraph.
     pub dim: bool,
+    /// What is drawn below the text, or in its place if all of that is hidden.
+    pub picture: Option<Picture>,
     /// The column's width in pixels, as bits so that it can be hashed.
     pub width: u32,
 }
@@ -179,6 +182,9 @@ pub struct LaidLine {
     /// Inline code, in shown offsets.
     chips: Vec<Range<usize>>,
     rule: bool,
+    /// With the size it is drawn in.
+    picture: Option<(Picture, [f32; 2])>,
+    dim: bool,
 }
 
 /// How far the glyphs' baseline is below the middle of a row, in ems: a
@@ -245,6 +251,7 @@ impl LaidLine {
                 }
                 chips
             });
+        let picture = spec.picture.as_ref();
         Self {
             metrics,
             text,
@@ -257,11 +264,24 @@ impl LaidLine {
             rows,
             chips,
             rule,
+            picture: picture.map(|picture| (picture.clone(), picture.fit(width - inset))),
+            dim: spec.dim,
         }
     }
 
     pub fn height(&self) -> f32 {
-        self.rows.len() as f32 * self.metrics.row
+        match &self.picture {
+            Some((_, [_, height])) => self.above_picture() + height,
+            None => self.rows.len() as f32 * self.metrics.row,
+        }
+    }
+
+    /// How far below the top of the line its picture is.
+    fn above_picture(&self) -> f32 {
+        match self.text.is_empty() {
+            true => 0.0,
+            false => self.rows.len() as f32 * self.metrics.row + 8.0,
+        }
     }
 
     pub fn row_count(&self) -> usize {
@@ -460,6 +480,16 @@ impl LaidLine {
                 style.colors.line,
             ));
             return;
+        }
+        if let Some((picture, [width, height])) = &self.picture {
+            let at = origin + point(px(self.inset), px(self.above_picture()));
+            let bounds = Bounds::new(at, size(px(*width), px(*height)));
+            let corners = Corners::all(px(8.0));
+            let _ = window.paint_image(bounds, bounds, corners, picture.image.clone(), 0, false);
+            if self.dim {
+                let veil = style.colors.sheet.opacity(0.6);
+                window.paint_quad(fill(bounds, veil).corner_radii(corners));
+            }
         }
         if let Some(label) = self.label.as_ref().filter(|l| l.shown) {
             let at = origin + point(px(label.x + label.indent), px(top(&label.shaped)));

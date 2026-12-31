@@ -24,6 +24,7 @@ use std::time::{Duration, SystemTime};
 
 const OURS: &str = "写给自己看.md";
 const ENGLISH: &str = "The Pragmatic Writer.md";
+const PICTURES: &str = "远山.md";
 
 fn main() -> anyhow::Result<()> {
     let folder = std::env::args_os().nth(1).filter(|f| !f.is_empty());
@@ -43,6 +44,8 @@ fn main() -> anyhow::Result<()> {
         ("rich-dark", "一切.md", Dark, 960.),
         ("narrow", OURS, Light, 460.),
         ("english", ENGLISH, Light, 960.),
+        ("pictures", PICTURES, Light, 960.),
+        ("pictures-dark", PICTURES, Dark, 960.),
     ] {
         if !pictures.wants(name) {
             continue;
@@ -54,6 +57,9 @@ fn main() -> anyhow::Result<()> {
     }
     if pictures.wants("selected") {
         pictures.selected()?;
+    }
+    if pictures.wants("picture-lit") {
+        pictures.picture_lit()?;
     }
     for (name, words, appearance, language, wide) in [
         ("format", "先写下来", Light, "en", 960.),
@@ -280,6 +286,14 @@ impl Pictures {
             }
         })?;
         self.save("selected", window, &mut cx)
+    }
+
+    /// The caret is on the line of a picture, and in Focus.
+    fn picture_lit(&self) -> anyhow::Result<()> {
+        let mut cx = Self::start(Light, "en");
+        let window = self.open(PICTURES, 960., &mut cx)?;
+        type_after("![远", "", window, &mut cx)?;
+        self.save("picture-lit", window, &mut cx)
     }
 
     fn focus(

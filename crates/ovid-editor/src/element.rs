@@ -127,7 +127,7 @@ impl Element for EditorElement {
         cx: &mut App,
     ) -> Painted {
         let ts = window.text_system().clone();
-        let lines = self.editor.update(cx, |e, _| {
+        let lines = self.editor.update(cx, |e, cx| {
             e.measure(bounds);
             if std::mem::take(&mut e.reflowed) {
                 e.hold_caret(&ts);
@@ -160,6 +160,7 @@ impl Element for EditorElement {
                 line += 1;
             }
             e.page.end_frame();
+            e.read_pictures(cx);
             let end = lines.last().map_or(0, |last| last.range.end);
             let seen = e.buffer.line_start(e.top.line)..end;
             let added = touching(&e.page.compared.added, &seen).iter();

@@ -204,6 +204,8 @@ impl LibraryView {
         self.entries = entries;
         for piece in &self.open {
             piece.update(cx, PieceView::catch_up);
+            let editor = piece.read(cx).editor().clone();
+            editor.update(cx, |e, cx| e.look_at_pictures(cx));
         }
         match self.shelves.has_chosen() {
             true => self.set_rows(cx),
@@ -220,7 +222,7 @@ impl LibraryView {
         self.shelves.choose(shelf);
         if self.shown.read(cx).is_blank(cx) {
             let home = self.home();
-            self.shown.update(cx, |piece, _| piece.move_to(home));
+            self.shown.update(cx, |piece, cx| piece.move_to(home, cx));
         }
         self.set_rows(cx);
         self.list.scroll_to(ListOffset::default());

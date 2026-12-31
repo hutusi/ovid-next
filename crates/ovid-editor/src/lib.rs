@@ -8,6 +8,7 @@
 //! - `compare`: what is different between two versions.
 //! - `line`: one line, shaped and wrapped.
 //! - `page`: what each line is and how tall.
+//! - `pictures`: reading the pictures of a piece.
 //! - `search`: finding words, and putting others in their place.
 //! - `editor`: the selection, editing and scrolling.
 //! - `input`: input methods.
@@ -20,6 +21,7 @@ mod element;
 mod input;
 mod line;
 mod page;
+mod pictures;
 mod script;
 mod search;
 mod style;

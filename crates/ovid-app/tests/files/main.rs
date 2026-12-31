@@ -8,6 +8,7 @@ mod format;
 mod library;
 mod many_pieces;
 mod moving;
+mod pictures;
 mod replace;
 mod versions;
 

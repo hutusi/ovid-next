@@ -42,6 +42,7 @@ things the app doesn't use yet: `alerts`, `format` and `outline`.
 | `line.rs` | How one line is set, and where a click in it lands |
 | `breaks.rs` | Where a line divides into rows |
 | `script.rs` | Which font each character takes |
+| `pictures.rs` | Which file a picture is in, and what is in it |
 | `words.rs` | Where words begin and end, in Chinese too |
 | `compare.rs` | What differs between two versions, as one text |
 | `search.rs` | Where words are on the page, and putting others in their place |
@@ -101,6 +102,13 @@ a list, the line below the head of a table, front matter. So no replacement take
 what a piece is built of. New words can still add to it, as "1" does in the place of "x"
 in `x. first`. The parser is asked for the whole piece, once words are to be replaced.
 Which of the places found the writer is at is no more than what is selected.
+
+A picture that is alone on its line is part of that line: `line.rs` draws it below
+the text, or in its place while the Markdown is hidden. `Pictures` gives what is at an
+address. The first time that is nothing. Then the file is read on another thread, and
+the page is laid out again. The app says which folder the piece is in
+(`Editor::set_folder`), and after each look at the library that the files may have
+changed.
 
 Lines that are not on screen are not laid out. The scroll position is a line and
 a distance from its top, so an edit further up doesn't move what is being read.

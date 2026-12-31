@@ -4,18 +4,19 @@ use crate::compare::Comparison;
 use crate::page::{Focus, Page};
 use crate::search::Search;
 use crate::style::{LineKind, PageStyle};
-use crate::{element::EditorElement, words};
+use crate::{element::EditorElement, pictures, words};
 use actions::*;
 use gpui::{
-    App, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, KeyBinding, ParentElement, Pixels, Point, Render, SharedString, Styled, Task,
-    Window, WindowTextSystem, div,
+    App, AppContext as _, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable,
+    InteractiveElement, IntoElement, KeyBinding, ParentElement, Pixels, Point, Render,
+    SharedString, Styled, Task, Window, WindowTextSystem, div,
 };
 use ovid_markdown::BlockIndex;
 use ovid_markdown::commands::{self, Command, Outcome};
 use ovid_markdown::continuation::{self, Lines};
 use ovid_text::{Buffer, OpenError, Reverted, Snapshot, State, TextChange};
 use std::ops::{Range, RangeInclusive};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 #[allow(missing_docs)]
@@ -309,6 +310,39 @@ impl Editor {
         self.page.restyle();
         self.reflowed = true;
         cx.notify();
+    }
+
+    /// The piece is in `folder`, which is where the addresses of its pictures start.
+    /// Without one, no picture is shown.
+    pub fn set_folder(&mut self, folder: Option<&Path>, cx: &mut Context<Self>) {
+        if self.page.pictures.set_folder(folder) {
+            self.look_at_pictures(cx);
+        }
+    }
+
+    /// Another app may have changed the pictures, or made one that wasn't there.
+    pub fn look_at_pictures(&mut self, cx: &mut Context<Self>) {
+        self.page.pictures.look_again();
+        self.read_pictures(cx);
+    }
+
+    /// Read the pictures that are needed, on another thread.
+    pub(crate) fn read_pictures(&mut self, cx: &mut Context<Self>) {
+        for (address, path) in self.page.pictures.take_wanted() {
+            let svg = cx.svg_renderer();
+            cx.spawn(async move |this, cx| {
+                let file = path.clone();
+                let read = cx.background_spawn(async move { pictures::read(&file, &svg) });
+                let read = read.await;
+                let _ = this.update(cx, |this, cx| {
+                    this.page.pictures.has_come(address, &path, read);
+                    // What is being read or written stays where it is.
+                    this.reflowed = true;
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
     }
 
     pub fn text(&self) -> String {

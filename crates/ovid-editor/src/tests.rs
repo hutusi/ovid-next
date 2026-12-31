@@ -2,6 +2,7 @@
 
 use crate::compare::Comparison;
 use crate::editor::{Editor, Unit, actions::*, key_bindings};
+use crate::pictures::{Pictures, read};
 use crate::style::PageStyle;
 use gpui::{
     Action as _, Entity, EntityInputHandler as _, Focusable as _, TestAppContext,
@@ -983,5 +984,102 @@ fn found_words_are_not_behind_the_panel(cx: &mut TestAppContext) {
             let y = e.read_with(cx, |e, _| e.found_here[0].top());
             assert!(y >= px(100.), "{words} {y}");
         }
+    }
+}
+
+/// A folder with a picture in it, twice as wide as the column, and one in a drawing.
+fn pictures() -> tempfile::TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    let images = folder.path().join("images");
+    std::fs::create_dir(&images).unwrap();
+    image::RgbaImage::new(1296, 400)
+        .save(images.join("a b.png"))
+        .unwrap();
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"/>"#;
+    std::fs::write(images.join("画.svg"), svg).unwrap();
+    folder
+}
+
+/// How tall each line is, as the page is drawn.
+fn heights(e: &Entity<Editor>, cx: &mut VisualTestContext) -> Vec<f32> {
+    cx.run_until_parked();
+    e.update_in(cx, |e, window, _| {
+        let ts = window.text_system().clone();
+        (0..e.buffer.len_lines())
+            .map(|l| e.height(l, &ts))
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn a_picture_is_drawn_in_place_of_its_markdown(cx: &mut TestAppContext) {
+    let folder = pictures();
+    let text = "写|\n\n![](images/a%20b.png)\n\n![甲](images/画.svg)\n\n![](images/none.png)\n\n字 ![](images/画.svg)";
+    let (e, cx) = open(text, cx);
+    let row = heights(&e, cx)[0];
+    e.update(cx, |e, cx| e.set_folder(Some(folder.path()), cx));
+    // As wide as the column, or as it is if that is less. Without a file, and with
+    // other words in the line, there is only text.
+    assert_eq!(
+        heights(&e, cx),
+        [row, 20., 200., 20., 50., 20., row, 20., row]
+    );
+
+    // Where the caret is, one can read and change the Markdown above the picture.
+    cx.simulate_keystrokes("down");
+    assert_eq!(heights(&e, cx)[2], row + 8. + 200.);
+    cx.simulate_keystrokes("down");
+    assert_eq!(heights(&e, cx)[2], 200.);
+
+    // The piece has gone to another folder, where there are no pictures.
+    e.update(cx, |e, cx| {
+        e.set_folder(Some(&folder.path().join("images")), cx)
+    });
+    assert_eq!(heights(&e, cx)[2], row);
+}
+
+#[gpui::test]
+fn a_picture_needs_only_a_line_of_its_own(cx: &mut TestAppContext) {
+    let folder = pictures();
+    let text = "写|\n\n:::center\n![](images/a%20b.png)\n:::\n\n1. 一\n   ![](images/a%20b.png)";
+    let (e, cx) = open(text, cx);
+    e.update(cx, |e, cx| e.set_folder(Some(folder.path()), cx));
+    let heights = heights(&e, cx);
+    assert_eq!(heights[3], 200.);
+    // In a list there is less room.
+    assert!((180. ..200.).contains(&heights[7]), "{heights:?}");
+}
+
+#[gpui::test]
+fn a_picture_changes_with_its_file(cx: &mut TestAppContext) {
+    let folder = pictures();
+    let (e, cx) = open("写|\n\n![](新.png)", cx);
+    e.update(cx, |e, cx| e.set_folder(Some(folder.path()), cx));
+    let row = heights(&e, cx)[2];
+    let file = folder.path().join("新.png");
+    let look = |cx: &mut VisualTestContext| {
+        e.update(cx, |e, cx| e.look_at_pictures(cx));
+        heights(&e, cx)[2]
+    };
+    image::RgbaImage::new(10, 70).save(&file).unwrap();
+    assert_eq!(look(cx), 70.);
+    std::fs::write(&file, "not a picture").unwrap();
+    assert_eq!(look(cx), row);
+}
+
+#[gpui::test]
+fn a_large_picture_is_kept_small(cx: &mut TestAppContext) {
+    let folder = pictures();
+    let file = folder.path().join("long.png");
+    for (size, kept) in [([2880, 100], [1440, 50]), ([100, 32768], [50, 16384])] {
+        image::GrayImage::new(size[0], size[1]).save(&file).unwrap();
+        let svg = cx.read(|cx| cx.svg_renderer());
+        let mut pictures = Pictures::default();
+        pictures.set_folder(Some(folder.path()));
+        pictures.has_come("long.png".into(), &file, read(&file, &svg));
+        let picture = pictures.get("long.png").unwrap();
+        let pixels = picture.image.size(0);
+        assert_eq!([pixels.width.0, pixels.height.0], kept);
+        assert_eq!(picture.fit(9999.), size.map(|side| side as f32));
     }
 }

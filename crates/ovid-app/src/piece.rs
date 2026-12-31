@@ -161,6 +161,7 @@ impl PieceView {
             _subscriptions: subscriptions,
         };
         this.restyle(window, cx);
+        this.show_pictures(cx);
         this.name_window(window);
         this
     }
@@ -216,8 +217,15 @@ impl PieceView {
     }
 
     /// Have a new piece get its file in `home`.
-    pub fn move_to(&mut self, home: PathBuf) {
+    pub fn move_to(&mut self, home: PathBuf, cx: &mut Context<Self>) {
         self.home = Some(home);
+        self.show_pictures(cx);
+    }
+
+    /// Have the page show the pictures that are beside the piece.
+    fn show_pictures(&self, cx: &mut Context<Self>) {
+        let folder = self.path().and_then(Path::parent).or(self.home.as_deref());
+        self.editor.update(cx, |e, cx| e.set_folder(folder, cx));
     }
 
     /// A new page with nothing on it.
@@ -359,6 +367,7 @@ impl PieceView {
         }
         self.follows = false;
         self.keep(cx);
+        self.show_pictures(cx);
         cx.emit(Saved);
     }
 
@@ -550,6 +559,7 @@ impl PieceView {
         self.name_window(window);
         self.trouble = None;
         self.keep(cx);
+        self.show_pictures(cx);
         self.save(cx);
         cx.notify();
     }

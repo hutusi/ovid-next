@@ -63,6 +63,10 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
   and italic, and leave blocks of code alone. ⌘K makes a link and waits for its
   address, or selects the address in `[words](address)` if you are in one. Enter goes
   on with a list or a quote.
+- **Pictures** show on the page, if they are alone on their line and in a file that
+  the piece finds from its own folder. Where the caret is, the Markdown shows above
+  the picture. A picture that another app changes is changed on the page too. Those
+  on the web aren't fetched, and one that moves stands still.
 - **Saving by itself**: a second after the last key,
   and at least every five while writing goes on. A window with unsaved words
   doesn't close.
