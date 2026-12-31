@@ -37,6 +37,7 @@ impl Editor {
         let column = (width - MARGIN * 2.0)
             .clamp(80.0, self.style.column)
             .floor();
+        self.reflowed |= self.view.width != column;
         self.view = View {
             origin: bounds.origin,
             height,
@@ -121,16 +122,24 @@ impl Element for EditorElement {
         let ts = window.text_system().clone();
         let lines = self.editor.update(cx, |e, _| {
             e.measure(bounds);
+            if std::mem::take(&mut e.reflowed) {
+                e.hold_caret(&ts);
+            }
             if std::mem::take(&mut e.follow) {
                 e.follow_caret(&ts);
             } else {
                 e.settle(&ts);
             }
-            let caret_line = e.buffer.line_of(e.caret);
+            let (caret_line, caret_y, row) = e.caret_row(&ts);
+            e.caret_y = None;
             let mut lines = vec![];
             let mut y = -e.top.y;
             let mut line = e.top.line;
             while y < e.view.height && line < e.buffer.len_lines() {
+                if line == caret_line {
+                    let y = y + caret_y;
+                    e.caret_y = (y > -row && y < e.view.height).then_some(y);
+                }
                 let is_gap = line != caret_line && e.page.is_gap(&e.buffer, &e.style, line);
                 let height = e.height(line, &ts);
                 let above = if is_gap { 0.0 } else { e.above(line) };

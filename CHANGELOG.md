@@ -63,6 +63,8 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
 
 ### Fixed
 
+- The line you are on stays where it is when the window gets another width or the
+  text another size. It could end up out of view.
 - ⌘B and ⌘I on a word in inline code make all of that code bold or italic. The
   marks used to end up in the code.
 - A new piece can have the title of one that you removed in Finder: the list opens

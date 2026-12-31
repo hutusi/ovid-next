@@ -343,6 +343,44 @@ fn the_caret_stays_in_view(cx: &mut TestAppContext) {
     }
 }
 
+#[gpui::test]
+fn the_caret_stays_where_it_is_when_the_rows_change(cx: &mut TestAppContext) {
+    let text = "写作最难的部分，往往不是开头，而是坐下来之前的那十分钟。打开软件，整理文件夹，换一个字体，再换回来。";
+    let (e, cx) = open(&vec![text; 60].join("\n\n"), cx);
+    let place = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        e.update_in(cx, |e, window, cx| {
+            let at = e.buffer.byte_to_utf16(e.caret);
+            let bounds = e.bounds_for_range(at..at, Default::default(), window, cx);
+            f32::from(bounds.unwrap().center().y)
+        })
+    };
+    for _ in 0..50 {
+        cx.simulate_keystrokes("down");
+    }
+    let before = place(cx);
+    for wide in [460., 1000., 620., 800.] {
+        cx.simulate_resize(size(px(wide), px(600.)));
+        assert!((place(cx) - before).abs() < 1., "{wide} wide");
+    }
+    let style = PageStyle {
+        text_size: 26.,
+        ..PageStyle::default()
+    };
+    e.update(cx, |e, cx| e.set_style(style, cx));
+    assert!((place(cx) - before).abs() < 20.);
+    // Somewhere else, that is what one is looking at.
+    e.update_in(cx, |e, window, cx| {
+        e.scroll_by(2000., &window.text_system().clone());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let line = e.read_with(cx, |e, _| e.top.line);
+    cx.simulate_resize(size(px(500.), px(600.)));
+    cx.run_until_parked();
+    assert_eq!(e.read_with(cx, |e, _| e.top.line), line);
+}
+
 #[derive(Debug, Clone)]
 enum Step {
     Key(&'static str),

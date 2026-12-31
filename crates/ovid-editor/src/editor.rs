@@ -173,6 +173,11 @@ pub struct Editor {
     pub(crate) view: View,
     /// Bring the caret into view when next drawn.
     pub(crate) follow: bool,
+    /// How far below the view's top the caret's row is, if it is in view.
+    pub(crate) caret_y: Option<f32>,
+    /// The rows are other ones than those last drawn: the column has got
+    /// another width, or the text another size.
+    pub(crate) reflowed: bool,
     /// What the mouse pressed on, while it is down.
     pub(crate) drag: Option<(Range<usize>, Unit)>,
     /// The rows of the selection that are in view, where they are drawn.
@@ -236,6 +241,8 @@ impl Editor {
             },
             view: View::default(),
             follow: false,
+            caret_y: None,
+            reflowed: false,
             drag: None,
             selected: vec![],
             caret_on: true,
@@ -256,6 +263,7 @@ impl Editor {
     pub fn set_style(&mut self, style: PageStyle, cx: &mut Context<Self>) {
         self.style = style;
         self.page.restyle();
+        self.reflowed = true;
         cx.notify();
     }
 
@@ -997,15 +1005,30 @@ impl Editor {
         self.top_start = (self.buffer.revision(), start);
     }
 
-    /// Scroll no further than needed for the caret's row to be in view.
-    pub(crate) fn follow_caret(&mut self, ts: &WindowTextSystem) {
-        self.settle(ts);
+    /// The caret's line, how far down in it the caret's row is, and how high.
+    pub(crate) fn caret_row(&mut self, ts: &WindowTextSystem) -> (usize, f32, f32) {
         let line = self.buffer.line_of(self.caret);
         let laid = self.laid(line, ts);
         let start = self.buffer.line_start(line);
         let (row, _) = laid.caret(self.caret - start, self.upstream);
-        let from = self.above(line) + row as f32 * laid.metrics.row;
-        let margin = laid.metrics.row.min(self.view.height / 4.0);
+        let height = laid.metrics.row;
+        (line, self.above(line) + row as f32 * height, height)
+    }
+
+    /// Have the caret's row where it was, now that there are other rows above
+    /// it. If it wasn't in view, the top line stays instead.
+    pub(crate) fn hold_caret(&mut self, ts: &WindowTextSystem) {
+        if let Some(y) = self.caret_y {
+            let (line, from, _) = self.caret_row(ts);
+            self.top = Top { line, y: from - y };
+        }
+    }
+
+    /// Scroll no further than needed for the caret's row to be in view.
+    pub(crate) fn follow_caret(&mut self, ts: &WindowTextSystem) {
+        self.settle(ts);
+        let (line, from, height) = self.caret_row(ts);
+        let margin = height.min(self.view.height / 4.0);
 
         if line < self.top.line || (line == self.top.line && from - margin < self.top.y) {
             self.top = Top {
@@ -1018,7 +1041,7 @@ impl Editor {
         // How far below the view's top the row ends. A caret far down is
         // reached from its own line, not by measuring all between.
         let limit = self.view.height - margin;
-        let mut bottom = from + laid.metrics.row - self.top.y;
+        let mut bottom = from + height - self.top.y;
         let mut above = self.top.line;
         while above < line && bottom <= limit {
             bottom += self.height(above, ts);
@@ -1027,7 +1050,7 @@ impl Editor {
         if bottom > limit {
             self.top = Top {
                 line,
-                y: from + laid.metrics.row - limit,
+                y: from + height - limit,
             };
             self.settle(ts);
         }
