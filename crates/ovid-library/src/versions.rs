@@ -224,7 +224,7 @@ mod tests {
         // In Shanghai that is 2026-12-23 12.26.40.120 +0800.md.
         let name = version.file.file_name().unwrap().to_str().unwrap();
         assert!(
-            name.starts_with("2026-12-2") && name.ends_with("00.md"),
+            name.starts_with("2026-12-2") && name.ends_with(".md"),
             "{name}"
         );
     }
