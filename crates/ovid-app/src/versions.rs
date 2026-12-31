@@ -7,10 +7,10 @@ use crate::settings::Settings;
 use crate::theme::{MAC_BUTTONS, Theme, title_bar};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight,
-    Global, InteractiveElement as _, IntoElement, ListAlignment, ListState, MouseButton,
-    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, Window, div, list, px, svg,
+    AnyElement, AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle, Focusable as _,
+    FontWeight, Global, InteractiveElement as _, IntoElement, ListAlignment, ListState,
+    MouseButton, ParentElement as _, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, list, px, svg,
 };
 use jiff::civil::Date;
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
@@ -148,6 +148,10 @@ impl VersionsView {
         self._reading = cx.spawn_in(window, async move |this, cx| {
             let (held, compared, changes) = compared.await;
             let _ = this.update_in(cx, |this, window, cx| {
+                // After a click on the text, the keys went to a page that is gone now.
+                if this.page.focus_handle(cx).is_focused(window) {
+                    window.focus(&this.focus, cx);
+                }
                 let style = page_style(window, cx);
                 this.page = cx.new(|cx| Editor::comparing(compared, style, cx));
                 (this.held, this.changes) = (held, changes);

@@ -228,16 +228,26 @@ fn a_piece_that_moves_leaves_its_versions(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_keys_choose_a_version_after_a_click_on_the_text(cx: &mut TestAppContext) {
     let folder = folder_with(&[("a.md", "今天的")]);
-    let _kept = earlier(&folder.path().join("a.md"), &["最早的", "昨天的"], cx);
+    let texts = ["最早的", "前天的", "昨天的"];
+    let _kept = earlier(&folder.path().join("a.md"), &texts, cx);
     let (view, cx) = start(&folder, cx);
     press("今天的", cx);
+    let piece = shown(&view, cx);
     cx.simulate_resize(size(px(550.), px(600.)));
-    cx.dispatch_action(EarlierVersions);
-    cx.run_until_parked();
-    cx.simulate_click(point(px(275.), px(300.)), Default::default());
-    cx.simulate_keystrokes("down");
+    let step = |keys: &[&str], cx: &mut VisualTestContext| {
+        cx.dispatch_action(EarlierVersions);
+        cx.run_until_parked();
+        cx.simulate_click(point(px(275.), px(300.)), Default::default());
+        for key in keys {
+            cx.simulate_keystrokes(key);
+            cx.run_until_parked();
+        }
+    };
+    step(&["down", "escape"], cx);
+    assert!(!looks_back(&piece, cx));
+    step(&["down", "down", "down", "up"], cx);
     press("go_back", cx);
-    assert_eq!(page(&shown(&view, cx), cx), "最早的");
+    assert_eq!(page(&piece, cx), "前天的");
 }
 
 /// The page is unsaved from then on, so a crash must not cost it either.
