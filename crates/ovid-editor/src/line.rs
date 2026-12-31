@@ -19,7 +19,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 /// How a stretch of text is set, as a set of flags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct Look(u8);
+pub struct Look(u16);
 
 impl Look {
     pub const STRONG: Look = Look(1);
@@ -32,6 +32,8 @@ impl Look {
     pub const TAG: Look = Look(1 << 6);
     /// Only in the earlier one of two versions.
     pub const REMOVED: Look = Look(1 << 7);
+    /// Words that were found, on a ground that takes another colour.
+    pub const FOUND: Look = Look(1 << 8);
 
     pub fn has(self, other: Look) -> bool {
         self.0 & other.0 == other.0
@@ -691,6 +693,7 @@ impl Setter<'_> {
     fn color(&self, look: Look) -> Hsla {
         let colors = &self.colors;
         match self.kind {
+            _ if look.has(Look::FOUND) => colors.sheet,
             _ if look.has(Look::MARK) || look.has(Look::REMOVED) => colors.faint,
             _ if look.has(Look::LINK) || look.has(Look::TAG) => colors.link,
             LineKind::Quote => colors.muted,

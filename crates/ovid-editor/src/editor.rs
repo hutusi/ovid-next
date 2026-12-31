@@ -2,6 +2,7 @@
 
 use crate::compare::Comparison;
 use crate::page::{Focus, Page};
+use crate::search::Search;
 use crate::style::{LineKind, PageStyle};
 use crate::{element::EditorElement, words};
 use actions::*;
@@ -187,6 +188,10 @@ pub struct Editor {
     pub(crate) selected: Vec<Bounds<Pixels>>,
     /// The same for what was added, if it shows two versions.
     pub(crate) added: Vec<Bounds<Pixels>>,
+    /// The same for the words found, and for those of them that are selected.
+    pub(crate) found: Vec<Bounds<Pixels>>,
+    pub(crate) found_here: Vec<Bounds<Pixels>>,
+    pub(crate) search: Option<Search>,
     pub(crate) caret_on: bool,
     pub(crate) placeholder: Option<SharedString>,
     blink: Option<Task<()>>,
@@ -196,6 +201,10 @@ pub struct Editor {
 
 /// The space above the first line.
 pub(crate) const PAD_TOP: f32 = 36.0;
+
+/// How far from the edges of the view the caret stays while something is looked
+/// for: the panel for that is in front of the top of the page.
+const BELOW_PANEL: f32 = 120.0;
 
 /// How much of what comes before the first difference is in view.
 const BEFORE_CHANGE: f32 = 160.0;
@@ -255,6 +264,9 @@ impl Editor {
             drag: None,
             selected: vec![],
             added: vec![],
+            found: vec![],
+            found_here: vec![],
+            search: None,
             caret_on: true,
             placeholder: None,
             blink: None,
@@ -393,6 +405,7 @@ impl Editor {
             caret: self.caret,
             selection: self.selection(),
             marked: self.marked.clone(),
+            found: self.found_here(),
             is_reading: self.is_comparison,
             lit: self.style.dims_others.then(|| self.paragraphs()),
         }
@@ -422,7 +435,7 @@ impl Editor {
     // Changing the text.
 
     /// Follow a change the buffer has made.
-    fn text_changed(&mut self, change: TextChange, cx: &mut Context<Self>) {
+    pub(crate) fn text_changed(&mut self, change: TextChange, cx: &mut Context<Self>) {
         let buffer = &self.buffer;
         // A drag started at a place in the old text.
         self.drag = None;
@@ -445,6 +458,7 @@ impl Editor {
         buffer.map_offsets_before(revision, &mut start);
         self.top.line = buffer.line_of(start[0]);
         self.pin_top();
+        self.look_again();
         cx.emit(EditorEvent::Changed);
     }
 
@@ -473,7 +487,7 @@ impl Editor {
     }
 
     /// Replace `range` as an undo step of its own.
-    fn replace(&mut self, range: Range<usize>, with: &str, cx: &mut Context<Self>) {
+    pub(crate) fn replace(&mut self, range: Range<usize>, with: &str, cx: &mut Context<Self>) {
         self.buffer.commit_group();
         self.splice(range, with, cx);
         self.buffer.commit_group();
@@ -1060,7 +1074,11 @@ impl Editor {
     pub(crate) fn follow_caret(&mut self, ts: &WindowTextSystem) {
         self.settle(ts);
         let (line, from, height) = self.caret_row(ts);
-        let margin = height.min(self.view.height / 4.0);
+        let margin = match self.search {
+            Some(_) => BELOW_PANEL,
+            None => height,
+        };
+        let margin = margin.min(self.view.height / 4.0);
 
         if line < self.top.line || (line == self.top.line && from - margin < self.top.y) {
             self.top = Top {

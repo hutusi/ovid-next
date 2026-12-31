@@ -44,6 +44,7 @@ things the app doesn't use yet: `alerts`, `format` and `outline`.
 | `script.rs` | Which font each character takes |
 | `words.rs` | Where words begin and end, in Chinese too |
 | `compare.rs` | What differs between two versions, as one text |
+| `search.rs` | Where words are on the page, and putting others in their place |
 | `element.rs` | Painting, and the mouse |
 
 ## Words used in the code
@@ -90,6 +91,13 @@ A page can also show what differs between two versions (`Editor::comparing`). It
 the same page, on a text with both in it: `Comparison` says which parts only one of
 them has, and those are struck out or have a ground. Marks that have changed show.
 Nothing can be written there, because that text is no piece.
+
+While words are looked for (`Editor::look_for`), the whole piece is searched after
+each change of the text: 100,000 字 take about 10 ms. Markdown's marks are left out,
+whether the page shows them or not, so that no replacement can change where a link
+or a picture leads. Words with a mark in the middle, as where something bold ends,
+are found, but not replaced. Which one the writer is at is no more than what is
+selected.
 
 Lines that are not on screen are not laid out. The scroll position is a line and
 a distance from its top, so an edit further up doesn't move what is being read.

@@ -781,3 +781,172 @@ fn a_comparison_begins_with_the_first_change(cx: &mut TestAppContext) {
     cx.run_until_parked();
     e.read_with(cx, |e, _| assert_eq!(e.added.len(), 1));
 }
+
+fn look_for(editor: &Entity<Editor>, words: &str, cx: &mut VisualTestContext) {
+    editor.update(cx, |e, cx| {
+        e.look_for(Some(words), cx);
+        e.go_to_found(cx);
+    });
+    cx.run_until_parked();
+}
+
+/// Which of the places found is selected, and how many there are.
+fn count_found(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> (Option<usize>, usize) {
+    editor.read_with(cx, |e, _| e.count_found())
+}
+
+#[gpui::test]
+fn words_are_found_one_after_the_other(cx: &mut TestAppContext) {
+    let (e, cx) = open("写作\n\n先|写，再改。Write\n\n重写", cx);
+    look_for(&e, "写", cx);
+    assert_eq!(state(&e, cx), "写作\n\n先|写|，再改。Write\n\n重写");
+    assert_eq!(count_found(&e, cx), (Some(2), 3));
+    // As more is typed it is still the same place, or the next.
+    look_for(&e, "写作", cx);
+    assert_eq!(count_found(&e, cx), (Some(1), 1));
+    look_for(&e, "写", cx);
+    type Step = fn(&mut Editor, &mut gpui::Context<Editor>);
+    let steps: [(Step, usize); 5] = [
+        (Editor::go_to_next, 2),
+        (Editor::go_to_next, 3),
+        (Editor::go_to_next, 1),
+        (Editor::go_to_previous, 3),
+        (Editor::go_to_previous, 2),
+    ];
+    for (step, at) in steps {
+        e.update(cx, step);
+        assert_eq!(count_found(&e, cx), (Some(at), 3));
+    }
+    // From wherever the writer has gone.
+    e.update(cx, |e, cx| e.place_caret("写作".len(), cx));
+    assert_eq!(count_found(&e, cx), (None, 3));
+    e.update(cx, Editor::go_to_previous);
+    assert_eq!(count_found(&e, cx), (Some(1), 3));
+    look_for(&e, "WRITE", cx);
+    assert_eq!(count_found(&e, cx), (Some(1), 1));
+    look_for(&e, "没有", cx);
+    assert_eq!(count_found(&e, cx), (None, 0));
+    look_for(&e, "", cx);
+    assert_eq!(count_found(&e, cx), (None, 0));
+}
+
+#[gpui::test]
+fn only_what_can_be_read_is_found(cx: &mut TestAppContext) {
+    let text =
+        "[笔](https://a.org/bi.html)和**笔**![](bi.png)。\n\n```html\n<b>\n```\n\n&amp; é e\u{301}";
+    let (e, cx) = open(text, cx);
+    for (words, found) in [
+        ("笔", 2),
+        // Not where a link or a picture leads, and no marks. In code there are none.
+        ("bi", 0),
+        ("**", 0),
+        ("<b>", 1),
+        // This is how the page shows it.
+        ("&amp;", 1),
+        // An accent that is stored apart makes it another letter.
+        ("e", 0),
+        ("e\u{301}", 1),
+    ] {
+        look_for(&e, words, cx);
+        assert_eq!(count_found(&e, cx).1, found, "{words}");
+    }
+}
+
+#[gpui::test]
+fn found_words_with_a_mark_in_them_are_left_as_they_are(cx: &mut TestAppContext) {
+    let (e, cx) = open("|这是**写作**的难处，写作的。", cx);
+    look_for(&e, "写作的", cx);
+    assert_eq!(state(&e, cx), "这是**|写作**的难处，写作的。");
+    assert_eq!(count_found(&e, cx), (Some(1), 2));
+    // There is nothing to put them in the place of.
+    e.update(cx, |e, cx| e.replace_found("画画的", cx));
+    assert_eq!(state(&e, cx), "这是**写作**的难处，|写作的|。");
+    e.update(cx, |e, cx| e.replace_all_found("画画的", cx));
+    assert_eq!(state(&e, cx), "这是**写作**的难处，|画画的。");
+}
+
+#[gpui::test]
+fn found_words_are_replaced_one_by_one(cx: &mut TestAppContext) {
+    let (e, cx) = open("写，写，写", cx);
+    look_for(&e, "写", cx);
+    e.update(cx, |e, cx| e.replace_found("写作", cx));
+    // What was just put there isn't the next one.
+    assert_eq!(state(&e, cx), "写作，|写|，写");
+    e.update(cx, |e, cx| e.go_to_next(cx));
+    e.update(cx, |e, cx| e.replace_found("", cx));
+    assert_eq!(state(&e, cx), "|写|作，写，");
+    // Somewhere else, only the next one is looked for.
+    e.update(cx, |e, cx| e.place_caret("写作".len(), cx));
+    e.update(cx, |e, cx| e.replace_found("画", cx));
+    assert_eq!(state(&e, cx), "写作，|写|，");
+}
+
+#[gpui::test]
+fn all_found_words_are_replaced_in_one_step(cx: &mut TestAppContext) {
+    let text = "# 写\r\n\r\n先写，再|**改写**。\r\n";
+    let (e, cx) = open(text, cx);
+    look_for(&e, "写", cx);
+    e.update(cx, |e, cx| {
+        e.place_caret("# 写\r\n\r\n先写，再".len(), cx);
+        e.replace_all_found("写作", cx);
+    });
+    assert_eq!(state(&e, cx), "# 写作\r\n\r\n先写作，再|**改写作**。\r\n");
+    assert_eq!(count_found(&e, cx), (None, 3));
+    e.update(cx, |e, cx| e.look_for(None, cx));
+    cx.dispatch_action(Undo);
+    assert_eq!(e.read_with(cx, |e, _| e.text()), text.replacen('|', "", 1));
+}
+
+#[gpui::test]
+fn what_is_found_follows_the_page(cx: &mut TestAppContext) {
+    let (e, cx) = open("写|作", cx);
+    look_for(&e, "写", cx);
+    e.update(cx, |e, cx| e.place_caret(0, cx));
+    insert(&e, "写", cx);
+    assert_eq!(count_found(&e, cx).1, 2);
+    // Nothing is replaced in the middle of a word.
+    compose(&e, "ni", cx);
+    e.update(cx, |e, cx| {
+        e.replace_all_found("画", cx);
+        e.replace_found("画", cx);
+        e.go_to_next(cx);
+    });
+    assert_eq!(state(&e, cx), "写ni|写作");
+    insert(&e, "你", cx);
+    assert_eq!(state(&e, cx), "写你|写作");
+    cx.dispatch_action(Undo);
+    cx.dispatch_action(Undo);
+    assert_eq!(count_found(&e, cx).1, 1);
+}
+
+#[gpui::test]
+fn found_words_are_not_behind_the_panel(cx: &mut TestAppContext) {
+    let mut text = "写\n\n".to_owned();
+    text.push_str(&"一段话。\n\n".repeat(40));
+    text.push_str("写\n\n");
+    text.push_str(&"一段话。\n\n".repeat(40));
+    let (e, cx) = open(&text, cx);
+    for _ in 0..2 {
+        look_for(&e, "写", cx);
+        // Down to the second, and up to it from the end.
+        for at in [0, text.len()] {
+            e.update(cx, |e, cx| e.place_caret(at, cx));
+            cx.run_until_parked();
+            match at {
+                0 => e.update(cx, |e, cx| {
+                    e.go_to_next(cx);
+                    e.go_to_next(cx);
+                }),
+                _ => e.update(cx, Editor::go_to_previous),
+            }
+            cx.run_until_parked();
+            let y = e.read_with(cx, |e, _| e.caret_y).unwrap();
+            assert!((100.0..=480.0).contains(&y), "{y}");
+        }
+    }
+    // They are drawn, and not as a selection with buttons.
+    e.read_with(cx, |e, _| {
+        assert_eq!((e.found_here.len(), e.found.len()), (1, 0));
+        assert!(e.selected.is_empty());
+    });
+}

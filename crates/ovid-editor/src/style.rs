@@ -27,6 +27,8 @@ impl Default for Fonts {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Colors {
+    /// Behind the page.
+    pub sheet: Hsla,
     pub ink: Hsla,
     pub muted: Hsla,
     pub faint: Hsla,
@@ -39,6 +41,7 @@ pub struct Colors {
 impl Colors {
     pub fn light() -> Self {
         Self {
+            sheet: rgb(0xffffff).into(),
             ink: rgb(0x17191a).into(),
             muted: rgb(0x5d6467).into(),
             faint: rgb(0x6b7275).into(),
@@ -51,6 +54,7 @@ impl Colors {
 
     pub fn dark() -> Self {
         Self {
+            sheet: rgb(0x191b1c).into(),
             ink: rgb(0xecedee).into(),
             muted: rgb(0xa5aaad).into(),
             faint: rgb(0x8c9295).into(),

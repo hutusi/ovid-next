@@ -5058,6 +5058,7 @@ dependencies = [
  "ovid-markdown",
  "ovid-text",
  "proptest",
+ "regex",
  "similar",
  "unicode-segmentation",
 ]

@@ -160,11 +160,20 @@ impl Element for EditorElement {
                 line += 1;
             }
             e.page.end_frame();
-            e.selected = e.rows(&e.selection(), &lines, true);
             let end = lines.last().map_or(0, |last| e.buffer.line_end(last.line));
             let seen = e.buffer.line_start(e.top.line)..end;
             let added = touching(&e.page.compared.added, &seen).iter();
             e.added = added.flat_map(|r| e.rows(r, &lines, false)).collect();
+            let here = e.found_here();
+            (e.selected, e.found_here) = match &here {
+                Some(here) => (vec![], e.rows(here, &lines, false)),
+                None => (e.rows(&e.selection(), &lines, true), vec![]),
+            };
+            let found = e.search.iter().flat_map(|search| &search.found);
+            let found = found
+                .map(|found| &found.range)
+                .filter(|r| r.start < seen.end && seen.start < r.end && here.as_ref() != Some(*r));
+            e.found = found.flat_map(|r| e.rows(r, &lines, false)).collect();
             lines
         });
         Painted {
@@ -201,6 +210,7 @@ fn paint_page(editor: &Entity<Editor>, lines: &[Placed], window: &mut Window, cx
     let (style, view) = (e.style.clone(), e.view);
     let (selected, caret, upstream) = (e.selected.clone(), e.caret, e.upstream);
     let (added, compares) = (e.added.clone(), e.is_comparison);
+    let (found, found_here) = (e.found.clone(), e.found_here.clone());
     let focused = e.focus.is_focused(window) && window.is_window_active();
     let show_caret = focused && e.caret_on && e.selection().is_empty() && !compares;
     let placeholder = e.placeholder.clone().filter(|_| e.buffer.len_bytes() == 0);
@@ -252,6 +262,11 @@ fn paint_page(editor: &Entity<Editor>, lines: &[Placed], window: &mut Window, cx
     };
     for bounds in selected {
         window.paint_quad(fill(bounds, selection));
+    }
+    let found = found.into_iter().map(|r| (r, style.colors.selection));
+    let here = found_here.into_iter().map(|r| (r, style.colors.link));
+    for (bounds, color) in found.chain(here) {
+        window.paint_quad(fill(bounds, color).corner_radii(px(3.0)));
     }
     for placed in lines {
         if let Some(laid) = &placed.laid {
