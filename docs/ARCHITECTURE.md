@@ -127,6 +127,11 @@ page (`Line::place_in`). Either exactly the words that were found are selected
 then, or nothing. The field is GPUI Kit's. What an input method shows there isn't
 looked for, and until the word is done no key does anything else.
 
+**Find in a piece** (`replace.rs`) is a panel in front of the page. The page does the
+work (`search.rs` in the editor): the panel tells it what to look for, and says what
+it has found. The rules for its fields are those of Find. Undo there takes back what
+was replaced, on the page, until something is typed in a field again.
+
 The library shows one piece, a `PieceView`, and keeps those that were edited:
 they may have unsaved words, and undo still works when the writer comes back.
 After each look every one of them calls `catch_up`, which takes in what another
@@ -211,6 +216,7 @@ once: each holds a lock, and only one that is alone takes what it finds.
 | `ovid-app/tests/files/main.rs` | A piece and its file: saving, conflicts, closing |
 | `ovid-app/tests/files/library.rs` | The library, and which window a file is shown in |
 | `ovid-app/tests/files/find.rs` | Find, and what each thing it finds leads to |
+| `ovid-app/tests/files/replace.rs` | Finding words in a piece, and replacing them |
 | `ovid-app/tests/files/moving.rs` | Renaming, moving and trashing pieces, and taking it back |
 | `ovid-app/tests/files/versions.rs` | Earlier versions: what is kept, and where it goes |
 | `ovid-app/tests/files/any_order.rs` | All of that in random order, with saves left halfway and Ovid ending at any moment |

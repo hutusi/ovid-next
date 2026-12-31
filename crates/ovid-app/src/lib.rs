@@ -6,6 +6,7 @@ pub mod fonts;
 mod format;
 pub mod library;
 pub mod piece;
+pub mod replace;
 pub mod settings;
 mod shelves;
 pub mod theme;
@@ -36,6 +37,9 @@ gpui::actions!(
         MoveToTrash,
         EarlierVersions,
         Find,
+        FindInPiece,
+        FindNext,
+        FindPrevious,
         ChooseFolder
     ]
 );
@@ -90,6 +94,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-n", New, None),
         KeyBinding::new("cmd-o", Open, None),
         KeyBinding::new("cmd-p", Find, None),
+        KeyBinding::new("cmd-f", FindInPiece, None),
+        KeyBinding::new("cmd-g", FindNext, None),
+        KeyBinding::new("cmd-shift-g", FindPrevious, None),
+        KeyBinding::new("escape", replace::Leave, Some("Replace")),
         KeyBinding::new("f2", Rename, None),
         KeyBinding::new("cmd-s", piece::Save, None),
         KeyBinding::new("ctrl-cmd-s", settings::FoldersAndTags, None),
@@ -145,6 +153,9 @@ fn set_menus(cx: &App) {
                 MenuItem::os_action(t!("menu.select_all"), SelectAll, OsAction::SelectAll),
                 MenuItem::separator(),
                 MenuItem::action(t!("menu.find"), Find),
+                MenuItem::action(t!("menu.find_in_piece"), FindInPiece),
+                MenuItem::action(t!("menu.find_next"), FindNext),
+                MenuItem::action(t!("menu.find_previous"), FindPrevious),
             ],
         ),
         menu(

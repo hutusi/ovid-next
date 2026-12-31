@@ -4,7 +4,7 @@ use super::library::{folder_with, shown};
 use super::moving::{TRASH, in_menu, start};
 use super::*;
 use gpui::{point, px, size};
-use ovid_app::{EarlierVersions, New, windows};
+use ovid_app::{EarlierVersions, FindInPiece, New, windows};
 
 /// What the versions of `piece` say, the newest first.
 pub fn said(versions: &Versions, piece: &Path) -> Vec<String> {
@@ -190,13 +190,22 @@ fn a_piece_in_its_own_window_has_versions_too(cx: &mut TestAppContext) {
     let (_folder, path) = piece("今天的");
     let _kept = earlier(&path, &["昨天的"], cx);
     let (view, cx) = open(&path, cx);
-    cx.update(|_, cx| windows::handle_commands(cx));
+    cx.update(|_, cx| {
+        gpui_kit::init(cx);
+        windows::handle_commands(cx);
+    });
     cx.update(|window, _| window.activate_window());
     cx.dispatch_action(EarlierVersions);
     assert!(looks_back(&view, cx));
     press("back", cx);
     assert!(!looks_back(&view, cx));
+    // Words are found on the page, not in what is shown instead of it.
+    let finds = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.finding().is_some());
     cx.dispatch_action(EarlierVersions);
+    cx.dispatch_action(FindInPiece);
+    assert!(!looks_back(&view, cx) && finds(cx));
+    cx.dispatch_action(EarlierVersions);
+    assert!(looks_back(&view, cx) && !finds(cx));
     press("go_back", cx);
     assert_eq!(page(&view, cx), "昨天的");
     assert!(may_close(&view, cx));

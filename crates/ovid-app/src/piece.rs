@@ -2,6 +2,7 @@
 
 use crate::format;
 use crate::library;
+use crate::replace::{self, Replace};
 use crate::settings::{self, Settings};
 use crate::theme::{CORNER, MAC_BUTTONS, Theme, title_bar};
 use crate::versions::{Done, Store, VersionsView, tell};
@@ -100,6 +101,8 @@ pub struct PieceView {
     versions: Versions,
     /// They are shown instead of the page.
     looking_back: Option<Entity<VersionsView>>,
+    /// The panel to find words with, while it is open.
+    replace: Option<Entity<Replace>>,
     /// The save under way. There is never more than one.
     saving: Option<Saving>,
     save_later: Option<Task<()>>,
@@ -149,6 +152,7 @@ impl PieceView {
             journal,
             versions,
             looking_back: None,
+            replace: None,
             saving: None,
             save_later: None,
             unsaved_since: None,
@@ -188,6 +192,13 @@ impl PieceView {
 
     pub fn editor(&self) -> &Entity<Editor> {
         &self.editor
+    }
+
+    /// Whether an input method is in the middle of a word, on the page or in front
+    /// of it.
+    pub fn is_composing(&self, cx: &App) -> bool {
+        let panel = self.replace.as_ref();
+        self.editor.read(cx).is_composing() || panel.is_some_and(|p| p.read(cx).is_composing(cx))
     }
 
     pub fn journal(&self) -> &Journal {
@@ -617,6 +628,7 @@ impl PieceView {
     pub fn show_versions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // What this replaces is one of them.
         self.write_now(cx);
+        self.stop_finding(window, cx);
         let Some(path) = self.path() else {
             return;
         };
@@ -647,6 +659,60 @@ impl PieceView {
         }
     }
 
+    // Finding words, and putting others in their place.
+
+    /// The panel for that, while it is open.
+    pub fn finding(&self) -> Option<&Entity<Replace>> {
+        self.replace.as_ref()
+    }
+
+    /// Ask which words to look for.
+    pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_versions(window, cx);
+        let panel = self.replace.take().unwrap_or_else(|| {
+            let panel = cx.new(|cx| Replace::new(self.editor.clone(), window, cx));
+            cx.subscribe_in(&panel, window, |this, _, _: &replace::Done, window, cx| {
+                this.stop_finding(window, cx);
+            })
+            .detach();
+            panel
+        });
+        panel.update(cx, |panel, cx| panel.ask(window, cx));
+        self.replace = Some(panel);
+        cx.notify();
+    }
+
+    pub fn find_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.step(Replace::next, window, cx);
+    }
+
+    pub fn find_previous(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.step(Replace::previous, window, cx);
+    }
+
+    fn step(
+        &mut self,
+        step: fn(&mut Replace, &mut Context<Replace>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.replace.is_none() {
+            self.find(window, cx);
+        }
+        if let Some(panel) = &self.replace {
+            panel.update(cx, step);
+        }
+    }
+
+    /// Close the panel, with the words that were found still selected.
+    pub fn stop_finding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.replace.take().is_some() {
+            self.editor.update(cx, |e, cx| e.look_for(None, cx));
+            window.focus(&self.editor.focus_handle(cx), cx);
+            cx.notify();
+        }
+    }
+
     // How it looks.
 
     fn restyle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -656,6 +722,9 @@ impl PieceView {
             ..page_style(window, cx)
         };
         self.editor.update(cx, |e, cx| e.set_style(style, cx));
+        if self.replace.is_some() {
+            Theme::of(window, cx).lend_to_kit(cx);
+        }
         cx.notify();
     }
 
@@ -825,6 +894,8 @@ impl Render for PieceView {
         if let Some(versions) = &self.looking_back {
             return theme.base().child(versions.clone());
         }
+        let panel = self.replace.clone();
+        let panel = panel.map(|panel| div().absolute().top(px(4.)).right(px(20.)).child(panel));
         let beside_list = self.home.is_some() && library::shows_list(window, cx);
         theme
             .base()
@@ -832,6 +903,7 @@ impl Render for PieceView {
             .flex()
             .flex_col()
             .on_action(cx.listener(Self::on_save))
+            .when(self.replace.is_some(), |d| d.key_context("Replace"))
             .child(self.header(beside_list, theme, cx))
             .child(
                 div()
@@ -839,7 +911,8 @@ impl Render for PieceView {
                     .min_h_0()
                     .relative()
                     .child(self.editor.clone())
-                    .child(format::buttons_at_words(self.editor.clone(), theme)),
+                    .child(format::buttons_at_words(self.editor.clone(), theme))
+                    .children(panel),
             )
             .child(self.footer(theme, cx))
     }
