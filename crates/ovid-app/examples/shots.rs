@@ -92,7 +92,6 @@ fn main() -> anyhow::Result<()> {
         ("rename", Light, "en"),
         ("folder", Light, "en"),
         ("folder-dark", Dark, "zh-CN"),
-        // These move files, so they come last.
         ("moved", Light, "en"),
         ("trashed", Dark, "zh-CN"),
     ] {
@@ -247,7 +246,7 @@ impl Pictures {
     ) -> anyhow::Result<()> {
         let mut cx = Self::start(appearance, language);
         cx.update(|cx| settings::change(cx, |s| s.shelves = shelf.is_some()));
-        let window = self.open_library(wide, &mut cx)?;
+        let window = self.open_library(&self.library, wide, &mut cx)?;
         if let Some(shelf) = shelf {
             window.update(&mut cx, |view, _, cx| view.choose(shelf, cx))?;
         }
@@ -256,10 +255,11 @@ impl Pictures {
 
     fn open_library(
         &self,
+        library: &Path,
         wide: f32,
         cx: &mut HeadlessAppContext,
     ) -> anyhow::Result<WindowHandle<LibraryView>> {
-        let (folder, shown) = (self.library.clone(), self.library.join(OURS));
+        let (folder, shown) = (library.to_owned(), library.join(OURS));
         let journals = self.folder.join("nowhere");
         let window = cx.open_window(size(px(wide), px(832.)), |window, cx| {
             window.activate_window();
@@ -279,7 +279,7 @@ impl Pictures {
     ) -> anyhow::Result<()> {
         let mut cx = Self::start(appearance, language);
         cx.update(ovid_app::bind_keys);
-        let window = self.open_library(wide, &mut cx)?;
+        let window = self.open_library(&self.library, wide, &mut cx)?;
         window.update(&mut cx, |view, window, cx| {
             view.find(window, cx);
             let field = view.finding().map(|find| find.read(cx).field().clone());
@@ -296,8 +296,11 @@ impl Pictures {
     fn moving(&self, name: &str, appearance: Appearance, language: &str) -> anyhow::Result<()> {
         let mut cx = Self::start(appearance, language);
         cx.update(ovid_app::bind_keys);
-        cx.update(|cx| cx.set_global(Trash::Folder(self.folder.join("trash"))));
-        let window = self.open_library(1280., &mut cx)?;
+        // Files are moved, so no other picture has this library.
+        let folder = tempfile::tempdir()?;
+        let library = a_library(folder.path())?;
+        cx.update(|cx| cx.set_global(Trash::Folder(folder.path().join("trash"))));
+        let window = self.open_library(&library, 1280., &mut cx)?;
         let anywhere = window.into();
         if name.starts_with("menu") {
             cx.update_window(anywhere, |_, window, cx| {
