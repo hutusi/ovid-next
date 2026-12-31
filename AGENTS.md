@@ -130,6 +130,9 @@ than it is worth. Don't add any without a case from real use; a comment will do.
 - If another app writes to the same file while Find is open, the pick can go to
   the line that has come to that place. A letter whose accent is stored apart is
   left out when only the letter was looked for.
+- While words are looked for in a piece, those an input method shows on the page are lit
+  and counted if they are the same, as `pin` is on the way to 拼. Nothing can be done
+  with them: every command waits until the word is done, and then they are gone.
 - What was undone can't be redone after another app's change has been shown.
 - Two new pieces that begin with the same words and get their files in the same
   moment, as they can after a crash, want the same name. The second one gets another
