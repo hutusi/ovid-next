@@ -1,5 +1,6 @@
 //! Ovid's windows, menus and preferences.
 
+pub mod ask;
 pub mod find;
 pub mod fonts;
 pub mod library;
@@ -7,6 +8,7 @@ pub mod piece;
 pub mod settings;
 mod shelves;
 pub mod theme;
+pub mod trash;
 pub mod welcome;
 pub mod windows;
 
@@ -15,10 +17,23 @@ use library::LibraryView;
 use rust_i18n::t;
 use settings::Settings;
 use std::path::PathBuf;
+use trash::Trash;
 
 rust_i18n::i18n!("../../locales", fallback = "en");
 
-gpui::actions!(ovid, [Quit, New, Open, Find, ChooseFolder]);
+gpui::actions!(
+    ovid,
+    [
+        Quit,
+        New,
+        Open,
+        Rename,
+        MoveToFolder,
+        MoveToTrash,
+        Find,
+        ChooseFolder
+    ]
+);
 
 /// Have the interface in one of the languages in `locales`.
 pub fn speak(language: &str) {
@@ -42,6 +57,7 @@ pub fn run() {
             fonts::load(cx);
             bind_keys(cx);
             cx.set_global(Settings::read(support().join("settings.json")));
+            cx.set_global(Trash::Mac);
             settings::handle_changes(cx);
             windows::handle_quitting(cx);
             windows::handle_commands(cx);
@@ -68,6 +84,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-n", New, None),
         KeyBinding::new("cmd-o", Open, None),
         KeyBinding::new("cmd-p", Find, None),
+        KeyBinding::new("f2", Rename, None),
         KeyBinding::new("cmd-s", piece::Save, None),
         KeyBinding::new("ctrl-cmd-s", settings::FoldersAndTags, None),
         KeyBinding::new("cmd-=", settings::Bigger, None),
@@ -96,6 +113,10 @@ fn set_menus(cx: &App) {
                 MenuItem::action(t!("menu.new"), New),
                 MenuItem::action(t!("menu.open"), Open),
                 MenuItem::action(t!("menu.save"), Save),
+                MenuItem::separator(),
+                MenuItem::action(t!("menu.rename"), Rename),
+                MenuItem::action(t!("menu.move"), MoveToFolder),
+                MenuItem::action(t!("menu.trash"), MoveToTrash),
                 MenuItem::separator(),
                 MenuItem::action(t!("menu.folder"), ChooseFolder),
             ],

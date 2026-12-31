@@ -79,7 +79,9 @@ Change them in the same commit as the code.
   no opening quote or bracket at the end of one.
 - **Nothing runs when nobody is writing.** The caret stops blinking after a
   while; there are no polling timers.
-- Tests write only to temporary folders, never to real writing.
+- Tests write only to temporary folders, never to real writing, and put nothing in
+  the Mac's Trash: `Trash::Folder` stands in for it. The one test of the real one is
+  ignored, to be run by hand, and takes its own file out again.
 - Every text on screen is in both `locales/en.yml` and `locales/zh-CN.yml`.
 - Dependencies are permissive or MPL-2.0; `deny.toml` checks it.
 - `gpui`, `gpui_platform` and `gpui-kit` are pinned exactly. Upgrade them
@@ -91,7 +93,8 @@ These can happen, but hardly ever do, and guarding against them costs more code
 than it is worth. Don't add any without a case from real use; a comment will do.
 
 - Another app writes the file in the last fraction of a millisecond of a save,
-  after Ovid has looked at it. Its text is then replaced.
+  after Ovid has looked at it. Its text is then replaced. So is that of a file which
+  it puts where Ovid is moving a piece to, in the same moment.
 - Another program changes Ovid's own `.~….tmp` file during a save.
 - A file keeps its permissions when Ovid saves it, and a new one has the usual
   ones, whatever the piece had before: after "Save it again", in a new place,
@@ -107,8 +110,7 @@ than it is worth. Don't add any without a case from real use; a comment will do.
   another disk may be the way out. The next change tries again. A crash before
   that brings back what the journal held, for the file it belonged to then.
 - The journals have the usual permissions. `~/Library` is closed to others.
-- A link that leads nowhere is replaced by the file. So is one that leads to a
-  new piece, if the piece then takes the link's name.
+- A link that leads nowhere is replaced by the file.
 - A file outside the library that is opened by its own path has its own window,
   even if a link in the library leads to it and is open too. The one that saves
   second asks before it replaces anything.
@@ -121,7 +123,24 @@ than it is worth. Don't add any without a case from real use; a comment will do.
   left out when only the letter was looked for.
 - What was undone can't be redone after another app's change has been shown.
 - Two new pieces that begin with the same words and get their files in the same
-  moment, as they can after a crash, want the same name. The second one asks, but
-  is not in the list: closing the window shows it.
+  moment, as they can after a crash, want the same name. The second one gets another
+  after a second. If the window is closed just then, it has to be closed again.
+- A page that a link leads to becomes a new piece when its file gets another name
+  and then the old one back. A link that is given its own name in other capitals
+  gets a number.
+- Undo moves what is at the path then, without asking whether it is the same file.
+  Most apps save by putting a new file in place of the old one, so it is still the
+  piece. If a question has to be answered first, or the disk refuses, that Undo is
+  used up. What was in the Trash is still there.
+- If there is a folder where the file of a page would be, the Trash gets that, with
+  all that is in it. Undo brings it back whole. It takes another app, or a start with
+  the name of a file that isn't there and then a new folder called the same.
+- If another app puts a link in the place of a piece while the panel asks for its
+  new folder, the link is moved, and can lead to another piece from there. Undo of
+  the move and then on the page writes one over the other.
+- Typing the name of a linked folder moves a piece there, out of the library.
+- A file that had its own window before its folder became the library keeps it.
+  That window doesn't hear when the file is renamed or trashed in the list, and
+  asks when something is written there.
 - "Use the other" takes the file as it is then, even if it has changed again
   since the question. The page shows it, and undo brings back the writer's own.

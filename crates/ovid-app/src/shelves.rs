@@ -37,6 +37,9 @@ fn compare(a: &Path, b: &Path) -> Ordering {
         .unwrap_or_else(|| a.iter().count().cmp(&b.iter().count()))
 }
 
+/// How wide the column is.
+pub const WIDTH: f32 = 208.;
+
 /// The folders, or the tags.
 struct Group {
     /// What it is called in `locales`.
@@ -54,6 +57,12 @@ pub fn name(shelf: &Shelf) -> String {
         Shelf::Folder(_) => path,
         Shelf::Tag(_) => format!("#{path}"),
     }
+}
+
+/// What the last part of a path is called.
+pub fn last(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
 }
 
 #[derive(PartialEq)]
@@ -138,7 +147,7 @@ impl Shelves {
             cx.processor(move |this: &mut LibraryView, n, _, cx| this.shelves().row(n, theme, cx));
         div()
             .flex_none()
-            .w(px(208.))
+            .w(px(WIDTH))
             .px(px(10.))
             .bg(theme.side)
             .text_size(px(14.))
@@ -200,11 +209,7 @@ impl Shelves {
         let icon =
             |data: &[u8], color| svg().data(data).size(px(16.)).flex_none().text_color(color);
         let path = shelf.path();
-        let name = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
+        let name = last(path);
         let (id, icon, name) = match shelf {
             Shelf::Everything => (
                 "everything".into(),

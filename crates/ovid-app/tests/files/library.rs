@@ -238,6 +238,47 @@ fn a_new_piece_stays_in_the_list_while_it_is_shown(cx: &mut TestAppContext) {
     assert!(!is_listed("一", cx));
 }
 
+/// The page of the first is still there, for its undo, and shows the same.
+#[gpui::test]
+fn a_new_piece_can_have_the_name_of_one_that_is_gone(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("b.md", "乙")]);
+    let new = folder.path().join("题.md");
+    let (view, cx) = library(&folder, cx);
+    for text in ["旧", "新"] {
+        let _ = fs::remove_file(&new);
+        view.update_in(cx, |v, window, cx| v.show_new(window, cx));
+        for text in ["题", text] {
+            commit(&shown(&view, cx), text, cx);
+            wait(cx);
+        }
+        cx.dispatch_action(actions::Undo);
+        wait(cx);
+        press("乙", cx);
+    }
+    press("题", cx);
+    cx.dispatch_action(actions::Redo);
+    assert_eq!(page_and_name(&view, cx), ("题新".into(), "题".into()));
+}
+
+#[gpui::test]
+fn two_new_pieces_can_want_one_name(cx: &mut TestAppContext) {
+    let folder = folder_with(&[]);
+    let (view, cx) = library(&folder, cx);
+    allow(folder.path(), false);
+    for text in ["题\n\n一", "题\n\n二"] {
+        view.update_in(cx, |v, window, cx| v.show_new(window, cx));
+        commit(&shown(&view, cx), text, cx);
+        wait(cx);
+    }
+    allow(folder.path(), true);
+    // The first is saved, and the other has to look for another name.
+    assert!(!cx.simulate_close());
+    wait(cx);
+    assert_eq!(on_disk(&folder.path().join("题.md")), "题\n\n一");
+    assert_eq!(on_disk(&folder.path().join("题 2.md")), "题\n\n二");
+    assert!(cx.simulate_close());
+}
+
 #[gpui::test]
 fn everything_is_shown_when_a_shelf_is_gone(cx: &mut TestAppContext) {
     let folder = folder_with(&[("a.md", "甲"), ("文章/b.md", "乙")]);

@@ -3,6 +3,9 @@ menu:
   new: 新文章
   open: 打开…
   save: 保存
+  rename: 重新命名…
+  move: 移到文件夹…
+  trash: 移到废纸篓
   folder: 写作文件夹…
   edit: 编辑
   undo: 撤销
@@ -32,6 +35,22 @@ library:
   today: 今天
   day: "%-m月%-d日"
   day_of_year: "%Y年%-m月%-d日"
+pieces:
+  move: 移到文件夹
+  rename: 重新命名
+  finder: 在访达中显示
+  trash: 移到废纸篓
+  renamed: "文件现在叫“%{name}”"
+  moved: "“%{name}”已移到 %{folder}"
+  trashed: "“%{name}”已移到废纸篓"
+  link: "“%{name}”是链接，离开所在的文件夹就会失效"
+  failed: "没能移动“%{name}”：%{why}"
+  undo: 撤销
+ask:
+  folder: 查找文件夹，或输入新名字
+  new_folder: "新建文件夹“%{name}”"
+  folder_note: "文件“%{name}”会移到那里，内容不变。"
+  name_note: 这是文件的名字，正文第一行不会变。
 find:
   what: 找一篇文章、搜索文字，或输入命令
   recent: 最近

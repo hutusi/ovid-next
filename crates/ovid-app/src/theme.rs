@@ -37,6 +37,8 @@ pub struct Theme {
     /// Around the page and the chosen piece, and how dark their shadows are.
     pub ring: Hsla,
     pub shadow: f32,
+    /// The same for what is in front of the page.
+    pub deep_shadow: f32,
     pub line: Hsla,
     pub link: Hsla,
     pub page: Colors,
@@ -60,6 +62,7 @@ impl Theme {
             outline: rgb(0xd8dbdc).into(),
             ring: rgba(0x17191a10).into(),
             shadow: 0.05,
+            deep_shadow: 0.14,
             line: rgb(0xeaecec).into(),
             link: rgb(0x1b6a88).into(),
             page: Colors::light(),
@@ -83,6 +86,7 @@ impl Theme {
             outline: rgb(0x33373a).into(),
             ring: rgba(0xffffff0d).into(),
             shadow: 0.0,
+            deep_shadow: 0.5,
             line: rgb(0x292c2e).into(),
             link: rgb(0xa9d3e1).into(),
             page: Colors::dark(),
@@ -125,31 +129,48 @@ impl Theme {
             .line_height(px(20.))
     }
 
-    /// Have GPUI Kit's text fields look like Ovid's page, whose caret also stops
-    /// blinking after a while.
+    /// Have GPUI Kit's menus and text fields look like Ovid's. The caret stops
+    /// blinking after a while, as on the page.
     pub fn lend_to_kit(&self, cx: &mut App) {
         gpui_kit::component::Theme::update(cx, |kit| {
             kit.foreground = self.ink;
             kit.muted_foreground = self.faint;
             kit.caret = self.page.link;
             kit.selection = self.page.selection;
+            kit.popover = self.sheet;
+            kit.popover_foreground = self.ink;
+            kit.border = self.line;
+            kit.accent = self.pick;
+            kit.accent_foreground = self.ink;
+            kit.radius = px(12.);
             kit.cursor_blink = CursorBlink::default().with_idle_timeout(Duration::from_secs(20));
         });
     }
 
     /// A line around something, and a shadow this deep below it.
     pub fn raised(&self, by: f32) -> Vec<BoxShadow> {
-        let shadow = |y, blur, spread, color| BoxShadow {
-            color,
-            offset: point(px(0.), px(y)),
-            blur_radius: px(blur),
-            spread_radius: px(spread),
-            inset: false,
-        };
         vec![
             shadow(0., 0., 1., self.ring),
             shadow(by, 4.5 * by, 0., black().opacity(self.shadow)),
         ]
+    }
+
+    /// The same for what is in front of the page.
+    pub fn floating(&self) -> Vec<BoxShadow> {
+        vec![
+            shadow(0., 0., 1., self.ring),
+            shadow(18., 48., 0., black().opacity(self.deep_shadow)),
+        ]
+    }
+}
+
+fn shadow(y: f32, blur: f32, spread: f32, color: Hsla) -> BoxShadow {
+    BoxShadow {
+        color,
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
     }
 }
 

@@ -24,7 +24,7 @@ ovid-app ──┬── ovid-editor ───┬── ovid-text
 |---|---|---|
 | `ovid-text` | The buffer: exact bytes, undo, which state is saved. The journal | no |
 | `ovid-markdown` | What the text means: blocks, marks, tags, front matter, length | no |
-| `ovid-library` | The writer's folder: what is in it, finding words in it, reading and saving a file, what a new one is called | no |
+| `ovid-library` | The writer's folder: what is in it, finding words in it, reading, saving and moving a file, what a new one is called | no |
 | `ovid-editor` | The page: layout, caret, selection, input methods | plain `gpui` only |
 | `ovid-app` | Windows, menus, colours, fonts, when to save, what to ask | yes, with GPUI Kit |
 
@@ -114,6 +114,19 @@ they may have unsaved words, and undo still works when the writer comes back.
 After each look every one of them calls `catch_up`, which takes in what another
 app has written if nothing here is unsaved. Otherwise the next save asks.
 
+No two pages lead to one file. When Ovid gives a piece a name that a page still has,
+because the file of that is gone, the page loses it (`LibraryView::has_come`). It is
+a new piece then, and gets a file of its own if there is something to save.
+
+**Moving files** (`library/moving.rs`): renaming a piece, putting it in another
+folder or in the Trash, and undoing any of them are the same thing: a file goes
+from one path to another. The piece is saved first if it is open, because a save
+under way looks for the file where it was. Then `name::move_file`, which never
+replaces another file, or the Mac (`trash.rs`) moves it, and the piece is told
+where it is now. One that needs the writer is shown instead. A piece that goes to
+the Trash from the page is kept for as long as Undo is there, so that its own undo
+comes back with it. `ask.rs` is the panel that asks for the name or the folder.
+
 `windows.rs` decides where a file is shown: in the window it has already, or in
 the library if it is in the folder, or in a window of its own. So no file is on
 two pages, unless a link in the library leads to it from outside. The first time,
@@ -167,6 +180,7 @@ once: each holds a lock, and only one that is alone takes what it finds.
 | `ovid-app/tests/files/main.rs` | A piece and its file: saving, conflicts, closing |
 | `ovid-app/tests/files/library.rs` | The library, and which window a file is shown in |
 | `ovid-app/tests/files/find.rs` | Find, and what each thing it finds leads to |
+| `ovid-app/tests/files/moving.rs` | Renaming, moving and trashing pieces, and taking it back |
 | `ovid-app/tests/files/any_order.rs` | All of that in random order, with saves left halfway and Ovid ending at any moment |
 | `ovid-app/tests/files/many_pieces.rs` | The same between several pieces in the library |
 

@@ -23,6 +23,13 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
 - **New pieces need no name**: ⌘N gives an empty page. Its file is named after
   the first line as soon as there are words, and the name follows that line until
   the piece is closed. Files that were there before keep their names.
+- **Rename a piece, or move it to another folder**: with a right click in the
+  list, or in the File menu for the one on the page. F2 renames too. A name that is
+  taken gets a number, a new folder is made if you type one, and Undo takes it
+  back for ten seconds. Nothing in the text changes, so links and pictures that a
+  piece finds from its own folder have to be put right by hand.
+- **Move a piece to the Trash**, in the same menus. It is the Mac's own Trash, and
+  Undo takes the piece out again for ten seconds.
 - **Files from anywhere else** open in a window of their own. A file that is
   opened and saved without a change keeps every byte.
 - **Writing in Chinese**: input methods work in the page, no comma or closing
@@ -45,3 +52,8 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
 - **English and 简体中文**, following the Mac's language.
 - **Length** at the foot of the page: characters in Chinese, words in other
   languages.
+
+### Fixed
+
+- A new piece can have the title of one that you removed in Finder: the list opens
+  the new one, and undo there no longer goes back to the text of the old.

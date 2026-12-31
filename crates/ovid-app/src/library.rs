@@ -1,5 +1,8 @@
 //! The library: the pieces in the writer's folder, and one of them on its page.
 
+mod moving;
+
+use crate::ask::Ask;
 use crate::find::{Choice, Done, Find};
 use crate::piece::{PieceView, Saved};
 use crate::settings::{self, Settings};
@@ -15,12 +18,14 @@ use gpui::{
     ListState, MouseButton, ParentElement as _, Render, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Task, Window, div, list, px, svg,
 };
+use gpui_kit::component::menu::ContextMenuExt as _;
 use jiff::civil::Date;
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
+use moving::Notice;
 use ovid_library::folder::{self, Entry};
 use ovid_library::name::is_same;
 use ovid_library::shelf::Shelf;
-use ovid_markdown::gist::gist;
+use ovid_markdown::gist::{Gist, gist};
 use ovid_text::journal::{Journal, Unsaved};
 use rust_i18n::t;
 use std::collections::HashSet;
@@ -30,6 +35,8 @@ use std::time::{Duration, SystemTime};
 
 /// The width that a window needs to show the list too.
 const ROOM: f32 = 820.;
+/// How wide the list is.
+const LIST: f32 = 292.;
 /// How far from the left of the list a button has room beside the Mac's three.
 const BESIDE_MAC_BUTTONS: f32 = 70.;
 /// How long changes in the folder are gathered before Ovid looks at them.
@@ -48,6 +55,25 @@ enum Row {
     File(Arc<Entry>),
 }
 
+impl Row {
+    fn gist(&self, cx: &App) -> Gist {
+        match self {
+            Self::Open(piece) => gist(&piece.read(cx).editor().read(cx).snapshot().text()),
+            Self::File(entry) => entry.gist.clone(),
+        }
+    }
+
+    fn name(&self, cx: &App) -> String {
+        match self {
+            Self::File(entry) => entry.name().to_owned(),
+            Self::Open(_) => match self.gist(cx).title {
+                title if title.is_empty() => t!("page.untitled").into_owned(),
+                title => title,
+            },
+        }
+    }
+}
+
 pub struct LibraryView {
     folder: PathBuf,
     /// What is in the folder, as of the last look.
@@ -62,6 +88,11 @@ pub struct LibraryView {
     list: ListState,
     /// While it is open. The keys go to it then, and not to the page.
     find: Option<Entity<Find>>,
+    /// The same for the panel that asks where a file is to be.
+    ask: Option<Entity<Ask>>,
+    /// The row that has a menu open.
+    marked: Option<Row>,
+    notice: Option<Notice>,
     looking: bool,
     look_again: bool,
     /// What the window is called.
@@ -105,6 +136,9 @@ impl LibraryView {
             rows: vec![],
             list: ListState::new(0, ListAlignment::Top, px(300.)),
             find: None,
+            ask: None,
+            marked: None,
+            notice: None,
             looking: false,
             look_again: false,
             name: SharedString::default(),
@@ -250,14 +284,31 @@ impl LibraryView {
 
     /// Show the piece at `path`.
     pub fn show_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        let is_there = |there: &Path| is_same(there, path);
-        let there = |p: &&Entity<PieceView>| p.read(cx).path().is_some_and(is_there);
-        let there = self.open.iter().find(there).cloned();
-        let piece = there.unwrap_or_else(|| {
+        let piece = self.open_at(path, cx).unwrap_or_else(|| {
             let journal = Journal::new(&self.journals);
             piece(Some(path.into()), self.folder.clone(), journal, window, cx)
         });
         self.show(piece, window, cx);
+    }
+
+    /// The piece at `path`, if it is open.
+    fn open_at(&self, path: &Path, cx: &App) -> Option<Entity<PieceView>> {
+        let is_there = |there: &Path| is_same(there, path);
+        let is_it = |p: &&Entity<PieceView>| p.read(cx).path().is_some_and(is_there);
+        self.open.iter().find(is_it).cloned()
+    }
+
+    /// Ovid has put a piece at `path`, the one on `page` if that is open. A page that
+    /// still has the name would take it for its own, changed by another app, and undo
+    /// there would write over it.
+    fn has_come(&self, path: &Path, page: Option<&Entity<PieceView>>, cx: &mut App) {
+        // A link there leads to a file that has a name already.
+        let is_there = |its: &Path| its == path || !path.is_symlink() && is_same(its, path);
+        for open in self.open.iter().filter(|open| Some(*open) != page) {
+            if open.read(cx).path().is_some_and(is_there) {
+                open.update(cx, PieceView::lose_name);
+            }
+        }
     }
 
     /// Show an empty page, unless there is one already.
@@ -271,12 +322,14 @@ impl LibraryView {
         self.choose(shelf, cx);
         let piece = match self.shown.read(cx).is_blank(cx) {
             true => self.shown.clone(),
-            false => {
-                let journal = Journal::new(&self.journals);
-                piece(None, self.home(), journal, window, cx)
-            }
+            false => self.new_piece(window, cx),
         };
         self.show(piece, window, cx);
+    }
+
+    fn new_piece(&self, window: &mut Window, cx: &mut Context<Self>) -> Entity<PieceView> {
+        let journal = Journal::new(&self.journals);
+        piece(None, self.home(), journal, window, cx)
     }
 
     fn show(&mut self, piece: Entity<PieceView>, window: &mut Window, cx: &mut Context<Self>) {
@@ -304,7 +357,7 @@ impl LibraryView {
 
     /// Have the keys go to the page.
     pub fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.find = None;
+        (self.find, self.ask) = (None, None);
         cx.notify();
         let editor = self.shown.read(cx).editor().focus_handle(cx);
         window.focus(&editor, cx);
@@ -312,9 +365,10 @@ impl LibraryView {
 
     /// Whether an input method is in the middle of a word, wherever the keys go.
     pub fn is_composing(&self, cx: &App) -> bool {
-        match &self.find {
-            Some(find) => find.read(cx).is_composing(cx),
-            None => self.shown.read(cx).editor().read(cx).is_composing(),
+        match (&self.find, &self.ask) {
+            (Some(find), _) => find.read(cx).is_composing(cx),
+            (_, Some(ask)) => ask.read(cx).is_composing(cx),
+            _ => self.shown.read(cx).editor().read(cx).is_composing(),
         }
     }
 
@@ -323,6 +377,11 @@ impl LibraryView {
     /// Find, while it is open.
     pub fn finding(&self) -> Option<&Entity<Find>> {
         self.find.as_ref()
+    }
+
+    /// The panel that asks where a file is to be, while it is open.
+    pub fn asking(&self) -> Option<&Entity<Ask>> {
+        self.ask.as_ref()
     }
 
     /// Open Find, or close it.
@@ -344,6 +403,7 @@ impl LibraryView {
             }
         })
         .detach();
+        self.ask = None;
         self.find = Some(find);
         cx.notify();
     }
@@ -402,22 +462,14 @@ impl LibraryView {
             return div().into_any_element();
         };
         let shown = self.shown.read(cx);
-        let (gist, when, is_shown) = match row {
-            Row::Open(piece) => {
-                let text = piece.read(cx).editor().read(cx).snapshot().text();
-                (gist(&text), String::new(), *piece == self.shown)
-            }
-            Row::File(entry) => {
-                let is_shown = shown.path() == Some(&entry.path);
-                (entry.gist.clone(), day(entry.modified), is_shown)
-            }
+        let (when, is_shown) = match row {
+            Row::Open(piece) => (String::new(), *piece == self.shown),
+            Row::File(entry) => (day(entry.modified), shown.path() == Some(&entry.path)),
         };
-        let name = match row {
-            Row::File(entry) => entry.name().to_owned(),
-            _ if gist.title.is_empty() => t!("page.untitled").into_owned(),
-            _ => gist.title,
-        };
-        let row = row.clone();
+        let (name, preview) = (row.name(cx), row.gist(cx).preview);
+        let is_marked = self.marked.as_ref() == Some(row);
+        let (row, asked) = (row.clone(), row.clone());
+        let view = cx.entity();
         let selector = name.clone();
         let piece = div()
             .id(n)
@@ -427,6 +479,7 @@ impl LibraryView {
             .rounded(px(10.))
             .map(|d| match is_shown {
                 true => d.bg(theme.chosen).shadow(theme.raised(1.)),
+                false if is_marked => d.bg(theme.side_pick),
                 false => d.hover(|d| d.bg(theme.hover)),
             })
             .on_click(cx.listener(move |this, _, window, cx| match &row {
@@ -456,16 +509,21 @@ impl LibraryView {
                             .child(when),
                     ),
             )
-            .when(!gist.preview.is_empty(), |d| {
+            .when(!preview.is_empty(), |d| {
                 d.child(
                     div()
                         .mt(px(2.))
                         .text_color(theme.muted)
                         .line_clamp(2)
                         .text_ellipsis()
-                        .child(gist.preview),
+                        .child(preview),
                 )
-            });
+            })
+            .context_menu(move |menu, window, cx| {
+                let shown = cx.entity();
+                view.update(cx, |view, cx| view.menu(&asked, menu, &shown, window, cx))
+            })
+            .occlude(true);
         // Room for the line around it, and between it and the next.
         div().px(px(1.)).pb(px(2.)).child(piece).into_any_element()
     }
@@ -510,7 +568,7 @@ impl LibraryView {
         );
         div()
             .flex_none()
-            .w(px(292.))
+            .w(px(LIST))
             .px(px(10.))
             .flex()
             .flex_col()
@@ -569,7 +627,10 @@ fn piece(
     cx: &mut Context<LibraryView>,
 ) -> Entity<PieceView> {
     let piece = cx.new(|cx| PieceView::new(path, Some(home), journal, window, cx));
-    cx.subscribe(&piece, |this, _, _: &Saved, cx| {
+    cx.subscribe(&piece, |this, piece, _: &Saved, cx| {
+        if let Some(path) = piece.read(cx).path().map(Path::to_owned) {
+            this.has_come(&path, Some(&piece), cx);
+        }
         this.remember(cx);
         this.look(cx);
     })
@@ -624,7 +685,9 @@ impl Render for LibraryView {
                     .child(page.size_full().rounded(CORNER).shadow(theme.raised(6.))),
                 false => page,
             })
+            .children(self.notice(theme, cx))
             .children(self.find.clone())
+            .children(self.ask.clone())
     }
 }
 

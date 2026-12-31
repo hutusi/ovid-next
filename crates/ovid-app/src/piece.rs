@@ -65,7 +65,7 @@ struct Place {
     expected: Expected,
 }
 
-/// The piece's file is not what it was: Ovid has written or renamed it.
+/// The piece's file is not what it was: Ovid has written or moved it.
 pub struct Saved;
 
 impl EventEmitter<Saved> for PieceView {}
@@ -322,6 +322,32 @@ impl PieceView {
             self.keep(cx);
         }
         self.place.clone()
+    }
+
+    /// The writer has put the file at `path`.
+    pub fn moved_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if let Some(place) = &mut self.place {
+            place.path = path;
+        }
+        self.follows = false;
+        self.keep(cx);
+        cx.emit(Saved);
+    }
+
+    /// Another piece has got the name of this one, whose own file is gone. So this is
+    /// a new piece now, and gets a file of its own if there is something to save.
+    pub fn lose_name(&mut self, cx: &mut Context<Self>) {
+        self.finish_save(cx);
+        let Some(place) = self.place.take() else {
+            return;
+        };
+        self.home = place.path.parent().map(Path::to_owned);
+        self.trouble = None;
+        self.keep(cx);
+        if self.editor.read(cx).is_dirty() {
+            self.save_soon(cx);
+        }
+        cx.notify();
     }
 
     /// Have the file's name say what the first line does, if Ovid has named it.

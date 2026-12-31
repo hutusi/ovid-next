@@ -5,7 +5,7 @@ use crate::library::day;
 use crate::settings::{Bigger, Dark, FoldersAndTags, Light, Smaller};
 use crate::shelves;
 use crate::theme::Theme;
-use crate::{New, Open};
+use crate::{MoveToFolder, New, Open, Rename};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AppContext as _, BoxShadow, Context, Div, Entity, EventEmitter, FontWeight,
@@ -268,11 +268,14 @@ fn add(rows: &mut Vec<Row>, heading: &str, more: impl Iterator<Item = Row>) {
     }
 }
 
-/// What Ovid can do for a writer who has forgotten where that is.
+/// What Ovid can do for a writer who has forgotten where that is. Nothing that
+/// takes a piece away: Return does the first of these when nothing else is found.
 fn commands() -> Vec<(String, Rc<dyn Action>)> {
     vec![
         (t!("menu.new").into(), Rc::new(New)),
         (t!("menu.open").into(), Rc::new(Open)),
+        (t!("menu.rename").into(), Rc::new(Rename)),
+        (t!("menu.move").into(), Rc::new(MoveToFolder)),
         (t!("menu.shelves").into(), Rc::new(FoldersAndTags)),
         (t!("find.light").into(), Rc::new(Light)),
         (t!("find.dark").into(), Rc::new(Dark)),
@@ -292,16 +295,18 @@ fn keys(action: &dyn Action, cx: &gpui::App) -> String {
     keys.replace('^', "⌃")
 }
 
-/// Have `panel` do something for a key before the field does. As on the page,
+/// Have `panel` do something for a key before `field` in it does. As on the page,
 /// nothing happens in the middle of a word.
-fn on<A: Action>(
+pub(crate) fn on<A: Action, V: 'static>(
     panel: Div,
-    cx: &mut Context<Find>,
-    run: fn(&mut Find, &mut Context<Find>),
+    field: &Entity<InputState>,
+    cx: &mut Context<V>,
+    run: fn(&mut V, &mut Context<V>),
 ) -> Div {
+    let field = field.clone();
     panel.capture_action(cx.listener(move |this, _: &A, _, cx| {
         cx.stop_propagation();
-        if !this.is_composing(cx) {
+        if !field.read(cx).is_composing() {
             run(this, cx);
         }
     }))
@@ -356,12 +361,13 @@ impl Render for Find {
                     .border_color(theme.line)
                     .children(rows),
             );
-        let panel = on::<MoveUp>(panel, cx, |this, cx| {
+        let field = &self.field;
+        let panel = on::<MoveUp, _>(panel, field, cx, |this, cx| {
             this.pick(this.picked.saturating_sub(1), cx);
         });
-        let panel = on::<MoveDown>(panel, cx, |this, cx| this.pick(this.picked + 1, cx));
-        let panel = on::<Enter>(panel, cx, |this, cx| this.choose(this.picked, cx));
-        let panel = on::<Escape>(panel, cx, |_, cx| cx.emit(Done(None)));
+        let panel = on::<MoveDown, _>(panel, field, cx, |this, cx| this.pick(this.picked + 1, cx));
+        let panel = on::<Enter, _>(panel, field, cx, |this, cx| this.choose(this.picked, cx));
+        let panel = on::<Escape, _>(panel, field, cx, |_, cx| cx.emit(Done(None)));
         div()
             .id("find")
             .debug_selector(|| "find".into())

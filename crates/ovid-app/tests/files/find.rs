@@ -118,6 +118,17 @@ fn a_command_is_found(cx: &mut TestAppContext) {
     assert_eq!(page_and_name(&view, cx).0, "");
 }
 
+/// With no such piece, that would be the first thing found, and Return would do it.
+#[gpui::test]
+fn find_throws_nothing_away(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let (view, cx) = find(&folder, cx);
+    cx.simulate_input("trash");
+    assert!(!is_listed("found Move to Trash", cx));
+    cx.simulate_keystrokes("enter");
+    assert_eq!(page_and_name(&view, cx).0, "trash");
+}
+
 #[gpui::test]
 fn find_can_be_left(cx: &mut TestAppContext) {
     let folder = folder_with(&[("a.md", "甲")]);
