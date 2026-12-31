@@ -13,7 +13,7 @@ use ovid_markdown::BlockIndex;
 use ovid_markdown::commands::{self, Command, Outcome};
 use ovid_markdown::continuation::{self, Lines};
 use ovid_text::{Buffer, OpenError, Reverted, Snapshot, State, TextChange};
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::time::{Duration, Instant};
 
 #[allow(missing_docs)]
@@ -333,7 +333,19 @@ impl Editor {
             caret: self.caret,
             selection: self.selection(),
             marked: self.marked.clone(),
+            lit: self.style.dims_others.then(|| self.paragraphs()),
         }
+    }
+
+    /// The lines of the paragraph that the caret is in, or of all those with
+    /// something selected in them.
+    pub(crate) fn paragraphs(&self) -> RangeInclusive<usize> {
+        let selection = self.selection();
+        let line = |offset| self.buffer.line_of(offset);
+        let (first, last) = (line(selection.start), line(selection.end));
+        let blocks = self.page.whole_blocks(&self.buffer, &(first..=last));
+        // A block has the line break at its end, too.
+        line(blocks.start)..=last.max(line(blocks.end.saturating_sub(1)))
     }
 
     // Changing the text.

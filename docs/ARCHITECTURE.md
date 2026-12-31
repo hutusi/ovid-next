@@ -77,8 +77,9 @@ only place that converts.
 2. The buffer changes, and says which part. Only the blocks around it are parsed
    again.
 3. For the next frame, `page.rs` describes each line on screen in a `LineSpec`:
-   its text, what kind of line it is, and which marks show. `line.rs` sets it. A
-   line whose description is unchanged is not set again.
+   its text, what kind of line it is, which marks show, and in Focus whether it is
+   dimmed. `line.rs` sets it. A line whose description is unchanged is not set
+   again.
 4. `element.rs` paints.
 
 Lines that are not on screen are not laid out. The scroll position is a line and

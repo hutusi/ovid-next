@@ -549,3 +549,26 @@ fn any_editing_holds_together() {
         panic!("{e}");
     }
 }
+
+#[gpui::test]
+fn a_paragraph_is_all_that_belongs_together(cx: &mut TestAppContext) {
+    let text = "# 题\n第一行\n第二行\n\n- 甲\n- 乙\n\n```\na\n\nb\n```\n\n末段";
+    let (e, cx) = open(text, cx);
+    let mut at = |from: &str, to: &str| {
+        let place = |words| text.find(words).unwrap();
+        e.update(cx, |e, cx| {
+            e.select_range(place(from)..place(to), cx);
+            e.paragraphs()
+        })
+    };
+    assert_eq!(at("题", "题"), 0..=0);
+    assert_eq!(at("二", "二"), 1..=2);
+    // At its end, and on the blank line where the next one is going to be.
+    assert_eq!(at("\n\n- 甲", "\n\n- 甲"), 1..=2);
+    assert_eq!(at("\n- 甲", "\n- 甲"), 3..=3);
+    // With the blank line after it, of which there is nothing to see.
+    assert_eq!(at("乙", "乙"), 4..=6);
+    assert_eq!(at("b", "b"), 7..=11);
+    assert_eq!(at("末", "末"), 13..=13);
+    assert_eq!(at("二", "甲"), 1..=6);
+}

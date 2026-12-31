@@ -29,6 +29,8 @@ pub struct Focus {
     pub caret: usize,
     pub selection: Range<usize>,
     pub marked: Option<Range<usize>>,
+    /// The lines that aren't dimmed, if the others are.
+    pub lit: Option<RangeInclusive<usize>>,
 }
 
 impl Focus {
@@ -331,6 +333,7 @@ impl Page {
             marked: focus.marked.as_ref().and_then(|m| within(m, &here)),
             // Only these are drawn differently when the caret is on them.
             active: active && matches!(kind, LineKind::Heading(1) | LineKind::Rule),
+            dim: focus.lit.as_ref().is_some_and(|lit| !lit.contains(&line)),
             width: width.to_bits(),
             text,
         };
@@ -499,6 +502,7 @@ mod tests {
             caret,
             selection: caret..caret,
             marked: None,
+            lit: Some(0..=0),
         };
         page.spec(&buffer, &focus, buffer.len_lines() - 1, 100.0)
     }
@@ -512,6 +516,12 @@ mod tests {
         let near = spec(text, text.find("写").unwrap());
         assert!(near.hidden.is_empty());
         assert!(near.looks.contains(&(at..at + 2, Look::MARK)));
+    }
+
+    #[test]
+    fn lines_that_are_not_lit_are_dim() {
+        assert!(!spec("甲", 0).dim);
+        assert!(spec("甲\n\n乙", 0).dim);
     }
 
     #[test]
