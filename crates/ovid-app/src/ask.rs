@@ -129,7 +129,8 @@ impl Ask {
             })
             .collect();
         let new: PathBuf = self.typed.split('/').filter_map(name::clean).collect();
-        if !query.is_empty() && self.rows.iter().all(|row| row.folder != new) {
+        let has_name = !new.as_os_str().is_empty();
+        if has_name && self.rows.iter().all(|row| row.folder != new) {
             self.rows.push(Row {
                 name: t!("ask.new_folder", name = new.display()).into_owned(),
                 above: 0,

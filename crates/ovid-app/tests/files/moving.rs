@@ -134,6 +134,18 @@ fn a_piece_moves_to_a_new_folder_or_to_none(cx: &mut TestAppContext) {
     assert_eq!(on_disk(&folder.path().join("a 2.md")), "甲");
 }
 
+/// Without a name there is no folder to make, and the library's own isn't meant.
+#[gpui::test]
+fn a_folder_needs_a_name(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("文章/a.md", "甲")]);
+    let (_view, cx) = start(&folder, cx);
+    for words in ["/", "..."] {
+        in_menu("甲", "move", cx);
+        answer(words, cx);
+        assert_eq!(files(&folder), ["文章"]);
+    }
+}
+
 /// The first line of a new piece names its file, until the writer does.
 #[gpui::test]
 fn a_new_piece_keeps_the_name_that_it_is_given(cx: &mut TestAppContext) {
