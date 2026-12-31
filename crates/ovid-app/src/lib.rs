@@ -3,6 +3,7 @@
 pub mod ask;
 pub mod find;
 pub mod fonts;
+mod format;
 pub mod library;
 pub mod piece;
 pub mod settings;
@@ -87,6 +88,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f2", Rename, None),
         KeyBinding::new("cmd-s", piece::Save, None),
         KeyBinding::new("ctrl-cmd-s", settings::FoldersAndTags, None),
+        KeyBinding::new("ctrl-cmd-z", settings::Focus, None),
         KeyBinding::new("cmd-=", settings::Bigger, None),
         KeyBinding::new("cmd-+", settings::Bigger, None),
         KeyBinding::new("cmd--", settings::Smaller, None),
@@ -139,6 +141,7 @@ fn set_menus(cx: &App) {
             t!("menu.view").into(),
             vec![
                 MenuItem::action(t!("menu.shelves"), FoldersAndTags),
+                MenuItem::action(t!("menu.focus"), Focus),
                 MenuItem::separator(),
                 MenuItem::action(t!("menu.match_mac"), MatchMac),
                 MenuItem::action(t!("menu.light"), Light),

@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc d9870b8aa831a14a809ac9e2e0e3e8cca81d7394f6f448514294e5df525514d6 # shrinks to words = ["alpha"], lines = 2, a = 0, b = 7, cmd = Bold, crlf = false
+cc 0676939631ada9a29ba753cebdc0798b8725b8c0d428726a4c6bd60468dc9e80 # shrinks to parts = ["``", "日本", "- ", "\n", "``"], a = 12, b = 0, cmd = Bold

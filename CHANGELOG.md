@@ -30,6 +30,14 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
   piece finds from its own folder have to be put right by hand.
 - **Move a piece to the Trash**, in the same menus. It is the Mac's own Trash, and
   Undo takes the piece out again for ten seconds.
+- **Focus**, with ⌃⌘Z, the button above the page or a right click in the list: only
+  the page is left, and every paragraph but the one you are in is dimmed. A list, a
+  quote or a piece of code counts as one paragraph. A switch turns the dimming off.
+  Focus is for every window, and Ovid opens in it again if you left it on.
+- **Buttons at selected words**: bold, italic, a link, a heading or a quote.
+  Pressing one again takes it back, except for a link. A quote is always of whole
+  paragraphs. There are none for tables and blocks of code, where the marks would be
+  part of what is in them.
 - **Files from anywhere else** open in a window of their own. A file that is
   opened and saved without a change keeps every byte.
 - **Writing in Chinese**: input methods work in the page, no comma or closing
@@ -37,7 +45,9 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
   Double-click selects a word, in Chinese too.
 - **Markdown stays out of the way**: the marks of headings and quotes sit in the
   margin, and other marks show only where the caret is. ⌘B and ⌘I make text bold
-  and italic, and leave code alone. Enter goes on with a list or a quote.
+  and italic, and leave blocks of code alone. ⌘K makes a link and waits for its
+  address, or selects the address in `[words](address)` if you are in one. Enter goes
+  on with a list or a quote.
 - **Saving by itself**: a second after the last key,
   and at least every five while writing goes on. A window with unsaved words
   doesn't close.
@@ -55,5 +65,14 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
 
 ### Fixed
 
+- The line you are on stays where it is when the window gets another width or the
+  text another size. It could end up out of view.
+- ⌘B and ⌘I change only the words you select. If some of them are bold already, they
+  become one bold phrase. Nothing happens if a link, an image or other marks would break.
+- ⌘B and ⌘I put marks only where they work. Between a letter and punctuation `**`
+  does nothing, which is common in Chinese, so the punctuation at the ends of what is
+  selected stays outside there: `说“**你好**”吧`.
+- ⌘B and ⌘I on a word in inline code make all of that code bold or italic, or do
+  nothing if there is a letter right beside it. The marks used to end up in the code.
 - A new piece can have the title of one that you removed in Finder: the list opens
   the new one, and undo there no longer goes back to the text of the old.

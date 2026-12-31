@@ -403,6 +403,21 @@ fn read_title(slice: &impl Fn(Range<usize>) -> Option<String>, r: Range<usize>) 
     slice(r).map(|s| heading_title(&s)).unwrap_or_default()
 }
 
+/// For the parser: a reference link without its definition, which is somewhere
+/// else in the Document, is a link all the same. pulldown-cmark passes the
+/// link's own type here; the `*Unknown` types it reports the link with
+/// afterwards are taken too.
+pub(crate) fn defined_elsewhere<'a>(l: BrokenLink<'a>) -> Option<(CowStr<'a>, CowStr<'a>)> {
+    matches!(
+        l.link_type,
+        LinkType::Reference
+            | LinkType::Collapsed
+            | LinkType::ReferenceUnknown
+            | LinkType::CollapsedUnknown
+    )
+    .then_some((CowStr::Borrowed(""), CowStr::Borrowed("")))
+}
+
 /// A heading's text as rendered, from its Markdown source (one heading
 /// block, ATX or setext): emphasis, code and HTML tags are dropped and
 /// their text kept, links and images become their text, escapes and
@@ -415,20 +430,8 @@ fn read_title(slice: &impl Fn(Range<usize>) -> Option<String>, r: Range<usize>) 
 /// a defined one. A shortcut one (`[text]`) is far more often just text in
 /// brackets (`# [WIP] Design`), so it keeps them.
 pub fn heading_title(source: &str) -> String {
-    // pulldown-cmark passes the link's own type here; the `*Unknown`
-    // types it reports the link with afterwards are taken too.
-    let mut defined = |l: BrokenLink<'_>| {
-        matches!(
-            l.link_type,
-            LinkType::Reference
-                | LinkType::Collapsed
-                | LinkType::ReferenceUnknown
-                | LinkType::CollapsedUnknown
-        )
-        .then_some((CowStr::Borrowed(""), CowStr::Borrowed("")))
-    };
     let parser =
-        Parser::new_with_broken_link_callback(source, dialect_options(), Some(&mut defined));
+        Parser::new_with_broken_link_callback(source, dialect_options(), Some(defined_elsewhere));
     let mut out = String::new();
     let mut inside = false;
     for ev in parser {

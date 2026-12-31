@@ -9,7 +9,8 @@
 //! selection goes afterwards.
 
 use crate::dialect_options;
-use pulldown_cmark::{Event, Parser, Tag};
+use crate::outline::defined_elsewhere;
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use std::ops::Range;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,28 +20,20 @@ pub enum Command {
     Strikethrough,
     InlineCode,
     ClearFormatting,
-    /// Set the heading level of the selected lines; 0 makes them paragraphs.
+    /// Make the words a link, with the caret where its address goes. If they
+    /// are in one, select its address.
+    Link,
+    /// Give the selected lines this heading level, or make them paragraphs if
+    /// it is 0 or they all have it.
     Heading(u8),
+    /// Quote all of `region`, or take the marks away if all of it is quoted.
+    /// Only a part of a paragraph or of code would fall out of it.
     Blockquote,
     BulletedList,
     NumberedList,
     TaskList,
     Indent,
     Outdent,
-}
-
-impl Command {
-    /// Inline commands do nothing inside a code block, where markup is text.
-    pub fn is_inline(self) -> bool {
-        matches!(
-            self,
-            Command::Bold
-                | Command::Italic
-                | Command::Strikethrough
-                | Command::InlineCode
-                | Command::ClearFormatting
-        )
-    }
 }
 
 /// Replace `range` (Document offsets) with `text`.
@@ -50,9 +43,9 @@ pub struct TextEdit {
     pub text: String,
 }
 
-/// What a command does: edits sorted by position and not overlapping, and
-/// the selection afterwards (offsets in the edited text). With no edits,
-/// only the caret moves.
+/// What a command does: edits sorted by position, not overlapping and no two
+/// at one place, and the selection afterwards (offsets in the edited text).
+/// With no edits, only the caret moves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
     pub edits: Vec<TextEdit>,
@@ -119,9 +112,13 @@ pub fn apply(
         Command::InlineCode => {
             return toggle_inline(Inline::Code, region, base, &lines, &sel, caret)
         }
+        Command::Link => return link(region, base, &lines, &sel),
         Command::ClearFormatting => clear_formatting(region, base, &sel),
         Command::Heading(level) => set_heading(&lines, level.min(6)),
-        Command::Blockquote => toggle_quote(&lines),
+        Command::Blockquote => {
+            let all = base..base + region.len();
+            toggle_quote(&self::lines(region, base, &all))
+        }
         Command::BulletedList => toggle_list(&lines, ListKind::Bullet),
         Command::NumberedList => toggle_list(&lines, ListKind::Numbered),
         Command::TaskList => toggle_list(&lines, ListKind::Task),
@@ -320,6 +317,14 @@ pub(crate) fn span<'a, 'b>(lines: &'b [Line<'a>]) -> &'b [Line<'a>] {
 }
 
 fn set_heading(lines: &[Line], level: u8) -> Vec<TextEdit> {
+    let has_it = |l: &Line| {
+        let marks = anatomy(l.text).heading.and_then(|h| l.text.get(h));
+        marks.is_some_and(|m| m.trim_end().len() == level as usize)
+    };
+    let level = match lines.iter().filter(|l| !l.is_blank()).all(has_it) {
+        true => 0,
+        false => level,
+    };
     let want = if level == 0 {
         String::new()
     } else {
@@ -365,10 +370,10 @@ fn toggle_quote(lines: &[Line]) -> Vec<TextEdit> {
                 let sp = usize::from(matches!(b.get(gt + 1), Some(b' ' | b'\t')));
                 edits.push(edit(l, gt..gt + 1 + sp, ""));
             }
-        } else if l.is_blank() {
-            edits.push(edit(l, 0..0, ">"));
         } else {
-            edits.push(edit(l, 0..0, "> "));
+            // With a space of its own, so that taking it away leaves any others.
+            let mark = if l.text.is_empty() { ">" } else { "> " };
+            edits.push(edit(l, 0..0, mark));
         }
     }
     edits
@@ -489,6 +494,7 @@ enum Inline {
     Bold,
     Italic,
     Strike,
+    Link,
     Code,
 }
 
@@ -748,6 +754,205 @@ fn step_over_end(
     Some(outcome(edits, to))
 }
 
+/// The part of `range` from `content` on, without the spaces around it
+/// (region offsets).
+fn words_in(region: &str, content: usize, range: Range<usize>) -> Range<usize> {
+    let start = range.start.max(content);
+    let text = region.get(start..range.end).unwrap_or_default();
+    let start = start + text.len() - text.trim_start().len();
+    start..start + text.trim().len()
+}
+
+/// What puts `open` and `close` around `range`.
+fn around(range: Range<usize>, open: &str, close: &str) -> Vec<TextEdit> {
+    let insert = |at: usize, text: String| TextEdit {
+        range: at..at,
+        text,
+    };
+    match range.is_empty() {
+        true => vec![insert(range.start, format!("{open}{close}"))],
+        false => vec![
+            insert(range.start, open.into()),
+            insert(range.end, close.into()),
+        ],
+    }
+}
+
+/// `range` together with all of those `spans` that it overlaps.
+///
+/// This looks at every span for each line, which only takes long with thousands
+/// of lines that all have some.
+fn with_all<'a>(spans: impl Iterator<Item = &'a Styled>, mut range: Range<usize>) -> Range<usize> {
+    for Styled { outer, .. } in spans {
+        if outer.start < range.end && range.start < outer.end {
+            range = range.start.min(outer.start)..range.end.max(outer.end);
+        }
+    }
+    range
+}
+
+/// `words` without the punctuation at an end that has a letter right outside:
+/// marks between the two don't work, as in `说**“好”**吧`, but `说“**好**”吧` does.
+fn off_punctuation(region: &str, words: Range<usize>) -> Range<usize> {
+    let is_letter = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    // An accent that is stored apart is neither, and stays with its letter.
+    let is_punctuation = |c: char| {
+        let is_wide = matches!(c, '\u{2010}'..='\u{303f}' | '\u{ff00}'..='\u{ffef}');
+        c.is_ascii_punctuation() || is_wide && !c.is_alphanumeric()
+    };
+    let (before, rest) = region.split_at(words.start);
+    let (text, after) = rest.split_at(words.len());
+    let mut inner = text;
+    if is_letter(before.chars().next_back()) {
+        inner = inner.strip_prefix(is_punctuation).unwrap_or(inner);
+        inner = inner.trim_start();
+    }
+    let start = words.start + text.len() - inner.len();
+    if is_letter(after.chars().next()) {
+        inner = inner.strip_suffix(is_punctuation).unwrap_or(inner);
+        inner = inner.trim_end();
+    }
+    start..start + inner.len()
+}
+
+/// What one reads of `text`: each character, and whatever else there is, with
+/// its place and whether it is bold, italic, struck out, and in a link that has
+/// no address yet.
+fn reading(text: &str) -> Vec<(usize, String, [bool; 4])> {
+    let mut on = vec![];
+    let mut out = vec![];
+    for (event, r) in Parser::new_ext(text, dialect_options()).into_offset_iter() {
+        let styles = [Inline::Bold, Inline::Italic, Inline::Strike, Inline::Link];
+        let styles = styles.map(|s| on.contains(&s));
+        match event {
+            Event::Start(Tag::Strong) => on.push(Inline::Bold),
+            Event::Start(Tag::Emphasis) => on.push(Inline::Italic),
+            Event::Start(Tag::Strikethrough) => on.push(Inline::Strike),
+            Event::Start(Tag::Link { dest_url, .. }) if dest_url.is_empty() => {
+                on.push(Inline::Link);
+            }
+            Event::End(TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough) => {
+                on.pop();
+            }
+            Event::End(TagEnd::Link) if on.last() == Some(&Inline::Link) => {
+                on.pop();
+            }
+            Event::Text(t) => {
+                let chars = t.char_indices();
+                out.extend(chars.map(|(i, c)| (r.start + i, c.to_string(), styles)));
+            }
+            _ => out.push((r.start, format!("{event:?}"), styles)),
+        }
+    }
+    out
+}
+
+/// What gives `words` the style, if it does that and nothing else. Marks that
+/// don't work, as between a letter and the backtick of code, are only more text,
+/// and others would break an image, a link or marks that are there already.
+fn marks(
+    style: Inline,
+    region: &str,
+    base: usize,
+    spans: &[Styled],
+    words: &Range<usize>,
+) -> Option<Vec<TextEdit>> {
+    let (before, rest) = region.split_at(words.start);
+    let (text, after) = rest.split_at(words.len());
+    let (open, close) = delimiters(style, text);
+    let mut edits = around(words.start + base..words.end + base, &open, &close);
+    // In code, all marks are text: that is what it is for.
+    if style == Inline::Code {
+        return Some(edits);
+    }
+    // One pair does for all of the words.
+    let same = spans.iter().filter(|s| s.style == style);
+    let inside = same.filter(|s| words.start <= s.outer.start && s.outer.end <= words.end);
+    let inside = deletions(inside.flat_map(Styled::delimiters).collect(), base);
+    edits.splice(1..1, inside);
+    let out = Outcome {
+        edits,
+        anchor: 0,
+        caret: 0,
+    };
+    let (_, marked) = out.splice(region, base)?;
+
+    // Their line is enough to see what the marks do, with whatever goes on in
+    // it from another one. If it is indented, it would be code by itself.
+    let line = before.rfind('\n').map_or(0, |i| i + 1)
+        ..after.find('\n').map_or(region.len(), |i| words.end + i);
+    let line = with_all(spans.iter(), line);
+    let before = region.get(line.start..words.start)?.trim_start();
+    let after = region.get(words.end..line.end)?;
+    let was = reading(&format!("{before}{text}{after}"));
+    let is = reading(&format!("{before}{marked}{after}"));
+    let marked = before.len() + open.len()..before.len() + marked.len() - close.len();
+    let only_that = was.len() == is.len()
+        && was.iter().zip(&is).all(|((_, what, had), (at, now, has))| {
+            let mut wanted = *had;
+            wanted[style as usize] |= marked.contains(at);
+            what == now && wanted == *has
+        });
+    only_that.then_some(out.edits)
+}
+
+fn link(region: &str, base: usize, lines: &[Line], sel: &Range<usize>) -> Option<Outcome> {
+    // The words of a link are in one block, and here in one line of it.
+    let [line] = lines else { return None };
+    let content = line.start - base + anatomy(line.text).content;
+    let mut words = words_in(
+        region,
+        content,
+        sel.start - base..sel.end.min(line.end()) - base,
+    );
+    let parser =
+        Parser::new_with_broken_link_callback(region, dialect_options(), Some(defined_elsewhere));
+    // The link that is open, and the end of what is in it so far.
+    let mut open: Option<(Range<usize>, usize)> = None;
+    for (event, r) in parser.into_offset_iter() {
+        match (event, &mut open) {
+            (Event::Start(Tag::Link { .. }), _) => open = Some((r.clone(), r.start + 1)),
+            (Event::End(TagEnd::Link), Some((link, end))) => {
+                if link.start < words.end && words.start < link.end {
+                    let address = region.get(*end..link.end)?;
+                    let address = address.strip_prefix("](")?.strip_suffix(')')?;
+                    let start = base + *end + 2;
+                    return Some(Outcome {
+                        edits: vec![],
+                        anchor: start,
+                        caret: start + address.len(),
+                    });
+                }
+                open = None;
+            }
+            (_, Some((_, end))) => *end = r.end.max(*end),
+            _ => {}
+        }
+    }
+    let spans = styled_spans(region);
+    // Marks in inline code would be code too, so all of it is taken.
+    words = with_all(spans.iter().filter(|s| s.style == Inline::Code), words);
+    if words.start < line.start - base || line.end() - base < words.end {
+        return None;
+    }
+    // One doesn't see whether the marks around the words are selected.
+    for span in &spans {
+        if words.start <= span.inner.start && span.inner.end <= words.end {
+            words = words.start.min(span.outer.start)..words.end.max(span.outer.end);
+        }
+    }
+    let (start, end) = (base + words.start, base + words.end);
+    let (edits, caret) = match words.is_empty() {
+        true => (around(start..end, "[", "]()"), start + 1),
+        false => (marks(Inline::Link, region, base, &spans, &words)?, end + 3),
+    };
+    Some(Outcome {
+        edits,
+        anchor: caret,
+        caret,
+    })
+}
+
 fn toggle_inline(
     style: Inline,
     region: &str,
@@ -761,7 +966,7 @@ fn toggle_inline(
     // selection, the word around the caret (possibly empty).
     let mut segs: Vec<Range<usize>> = vec![];
     let empty = sel.is_empty();
-    let mut spans = styled_spans(region);
+    let spans = styled_spans(region);
     if empty {
         if let Some(out) = step_over_end(style, &spans, region, base, caret) {
             return Some(out);
@@ -795,23 +1000,29 @@ fn toggle_inline(
         } else {
             (sel.start.max(l.start) - base, sel.end.min(l.end()) - base)
         };
-        let s = s.max(ls + a.content);
-        let e = e.max(s);
-        let text = region.get(s..e).unwrap_or_default();
-        let (s, e) = (
-            s + text.len() - text.trim_start().len(),
-            e - (text.len() - text.trim_end().len()),
-        );
-        if s < e || (empty && s == e) {
-            segs.push(s..e.max(s));
+        let mut words = words_in(region, ls + a.content, s..e);
+        if style != Inline::Code {
+            // Marks in inline code would be code too, so all of it is taken, and
+            // so is all of what has the style already in a part of the words.
+            let holds = |s: &Styled| s.outer.start <= words.start && words.end <= s.outer.end;
+            let is_taken = |s: &&Styled| s.style == Inline::Code || s.style == style && !holds(s);
+            let all = with_all(spans.iter().filter(is_taken), words.clone());
+            // Each line has its own marks.
+            if all.start < ls || le < all.end {
+                continue;
+            }
+            words = off_punctuation(region, all);
+        }
+        if empty || !words.is_empty() {
+            segs.push(words);
         }
     }
     let seg0 = segs.first().cloned()?;
-    spans.retain(|sp| sp.style == style);
-    spans.sort_by_key(|sp| (sp.outer.start, std::cmp::Reverse(sp.outer.end)));
-    let held = holders(&spans, &segs);
+    let mut same = spans.clone();
+    same.retain(|sp| sp.style == style);
+    same.sort_by_key(|sp| (sp.outer.start, std::cmp::Reverse(sp.outer.end)));
+    let held = holders(&same, &segs);
     let (open0, _) = delimiters(style, region.get(seg0.clone()).unwrap_or_default());
-    let mut edits: Vec<TextEdit> = vec![];
     // A pair just inserted with nothing typed in it (`**|**`): the runs of
     // the delimiter character on each side say whether it holds the style.
     let empty_pair = seg0
@@ -830,38 +1041,36 @@ fn toggle_inline(
                 Inline::Bold | Inline::Strike => (l >= 2 && r >= 2).then_some(2),
                 Inline::Italic => (l % 2 == 1 && r % 2 == 1).then_some(1),
                 Inline::Code => (l >= 1 && l == r).then_some(l),
+                Inline::Link => None,
             }?;
             Some(n)
         })
         .flatten();
-    if let (Some(n), None) = (empty_pair, held[0]) {
-        edits = deletions(
-            vec![seg0.start - n..seg0.start, seg0.start..seg0.start + n],
-            base,
-        );
-    } else if held.iter().all(Option::is_some) {
-        let mut cut = vec![];
-        for sp in held.iter().flatten() {
-            cut.extend(sp.delimiters());
+    let mut edits = match (empty_pair, held[0]) {
+        (Some(n), None) => {
+            let pair = vec![seg0.start - n..seg0.start, seg0.start..seg0.start + n];
+            deletions(pair, base)
         }
+        // For what is typed next.
+        (None, None) if seg0.is_empty() => {
+            let (open, close) = delimiters(style, "");
+            around(seg0.start + base..seg0.end + base, &open, &close)
+        }
+        _ => {
+            let without = segs.iter().zip(&held).filter(|(_, by)| by.is_none());
+            let new = without.filter_map(|(words, _)| marks(style, region, base, &spans, words));
+            new.flatten().collect()
+        }
+    };
+    // All that can have the style has it.
+    if edits.is_empty() {
+        let mut cut: Vec<_> = held
+            .iter()
+            .flatten()
+            .flat_map(|sp| sp.delimiters())
+            .collect();
         cut.dedup();
         edits = deletions(cut, base);
-    } else {
-        for (seg, h) in segs.iter().zip(&held) {
-            if h.is_some() {
-                continue;
-            }
-            let (open, close) = delimiters(style, region.get(seg.clone()).unwrap_or_default());
-            let r = seg.start + base..seg.end + base;
-            edits.push(TextEdit {
-                range: r.start..r.start,
-                text: open,
-            });
-            edits.push(TextEdit {
-                range: r.end..r.end,
-                text: close,
-            });
-        }
     }
     if edits.is_empty() {
         return None;
@@ -902,6 +1111,7 @@ fn delimiters(style: Inline, text: &str) -> (String, String) {
         Inline::Bold => ("**".into(), "**".into()),
         Inline::Italic => ("*".into(), "*".into()),
         Inline::Strike => ("~~".into(), "~~".into()),
+        Inline::Link => ("[".into(), "]()".into()),
         Inline::Code => {
             // A fence longer than any backtick run inside, padded when the
             // text starts or ends with a backtick.
@@ -1001,6 +1211,141 @@ mod tests {
         let mut t = text.to_string();
         t.replace_range(range, &with);
         Some((t, out.anchor, out.caret))
+    }
+
+    #[test]
+    fn a_link_waits_for_its_address() {
+        for (before, after) in [
+            ("我想{先写}下来", "我想[先写](|)下来"),
+            ("a {word }b", "a [word](|) b"),
+            ("{## Title}", "## [Title](|)"),
+            ("- |x", "- [|]()x"),
+            // The marks go along, whichever of them are selected.
+            ("更愿意**{先写}**。", "更愿意[**先写**](|)。"),
+            ("更愿意{**先写}**。", "更愿意[**先写**](|)。"),
+            ("更愿意***{先写***}。", "更愿意[***先写***](|)。"),
+            ("看{`code`}", "看[`code`](|)"),
+            ("看`{abc} def`", "看[`abc def`](|)"),
+            ("{看`abc} def`", "[看`abc def`](|)"),
+            ("**更愿意{先写}**", "**更愿意[先写](|)**"),
+            // One that is there already.
+            ("看[这{里}](https://a.b)。", "看[这里]({https://a.b})。"),
+            ("看[**这|里**](a \"b\")。", "看[**这里**]({a \"b\"})。"),
+            ("看[这里](|)。", "看[这里](|)。"),
+            // Not across paragraphs, nor where the address is elsewhere.
+            ("{a\n\nb}", "{a\n\nb}"),
+            ("<https://{a}.b>", "<https://{a}.b>"),
+            ("看[{这里}][a]。", "看[{这里}][a]。"),
+            // This is no link.
+            ("看[{这里}]。", "看[[这里](|)]。"),
+            // It would take the bold off, or be no link.
+            ("**重{点**：说明}", "**重{点**：说明}"),
+            ("{看] 这里}", "{看] 这里}"),
+        ] {
+            assert_eq!(run(Command::Link, before), after, "{before}");
+        }
+    }
+
+    #[test]
+    fn marks_go_around_code_and_not_into_it() {
+        for (before, after) in [
+            ("看 `{code}`。", "看 **{`code`}**。"),
+            ("看 `a {b} c`。", "看 **{`a b c`}**。"),
+            ("{看`a} b`。", "**{看`a b`}**。"),
+            ("看 `co|de`。", "看 **`co|de`**。"),
+            // They wouldn't work here.
+            ("看`{code}`。", "看`{code}`。"),
+            ("看`co|de`。", "看`co|de`。"),
+        ] {
+            assert_eq!(run(Command::Bold, before), after);
+        }
+        assert_eq!(run(Command::Bold, "**`{code}`**。"), "{`code`}。");
+        assert_eq!(run(Command::InlineCode, "看`{code}`。"), "看{code}。");
+    }
+
+    #[test]
+    fn marks_beside_chinese_letters_work() {
+        for (before, after) in [
+            ("他说{“你好”}吧", "他说“**{你好}**”吧"),
+            ("他说{你好。}然后", "他说**{你好}**。然后"),
+            ("他说{你好。}", "他说**{你好。}**"),
+            ("{《书》}里", "**{《书}**》里"),
+            ("他{“‘好’”}说", "他“**{‘好’}**”说"),
+            ("用{C#}写", "用**{C}**#写"),
+            ("他说{\"你好\"}吧", "他说\"**{你好}**\"吧"),
+        ] {
+            assert_eq!(run(Command::Bold, before), after);
+        }
+        assert_eq!(run(Command::Bold, "他说{“**你好**”}吧"), "他说“{你好}”吧");
+    }
+
+    #[test]
+    fn a_style_breaks_nothing_around_it() {
+        for text in [
+            "看{[这里](a)}。",
+            "看{![图](a)}。",
+            "看{<https://a.b>}。",
+            "看{&amp;}。",
+            "{看[这}里](a)。",
+        ] {
+            assert_eq!(run(Command::Bold, text), text);
+        }
+        assert_eq!(
+            run(Command::Italic, "**bold {words** after}"),
+            "**bold {words** after}"
+        );
+        // Next to spaces, all of this works.
+        assert_eq!(run(Command::Bold, "看 {![图](a)}。"), "看 **{![图](a)}**。");
+    }
+
+    #[test]
+    fn what_is_bold_in_part_becomes_one() {
+        for (before, after) in [
+            ("用{你**好**吧}了", "用**{你好吧}**了"),
+            ("- {**重点**：说明}", "- **{重点：说明}**"),
+            ("**bold {words** after}", "**{bold words after}**"),
+            ("{a __b__ **c** d}", "**{a b c d}**"),
+        ] {
+            assert_eq!(run(Command::Bold, before), after);
+        }
+        assert_eq!(run(Command::Bold, "用**{你好吧}**了"), "用{你好吧}了");
+    }
+
+    /// With all of the paragraph, as the page gives it.
+    #[test]
+    fn what_goes_on_in_the_next_line_is_left_alone() {
+        let made = |command, text: &str, words: &str| {
+            let at = text.find(words).unwrap();
+            apply(command, text, 0, at, at + words.len(), &[]).map(|out| out.edits)
+        };
+        for words in ["一", "二", "`一\n二`"] {
+            for command in [Command::Link, Command::Bold, Command::Italic] {
+                assert_eq!(
+                    made(command, "看`一\n二`。", words),
+                    None,
+                    "{command:?} of {words}"
+                );
+            }
+        }
+        // This isn't in the code, but by itself its line looks as if it were.
+        assert_eq!(made(Command::Bold, "`一\n二`看`三`吧", "三"), None);
+        assert_eq!(made(Command::Bold, "**一\n二** 三", "二** 三"), None);
+        let italic = made(Command::Italic, "**一\n二三** 四", "三").unwrap();
+        assert_eq!(italic.len(), 2);
+    }
+
+    #[test]
+    fn a_quote_is_all_of_its_blocks() {
+        let text = "a\nb\n\n```\nc\n```";
+        let quoted = "> a\n> b\n>\n> ```\n> c\n> ```";
+        for (from, to) in [(text, quoted), (quoted, text)] {
+            let at = from.find('b').unwrap();
+            let out = apply(Command::Blockquote, from, 0, at, at + 1, &[]).unwrap();
+            let (range, with) = out.splice(from, 0).unwrap();
+            let mut now = from.to_string();
+            now.replace_range(range, &with);
+            assert_eq!(now, to);
+        }
     }
 
     #[test]
@@ -1176,7 +1521,9 @@ mod tests {
         assert_eq!(run(Command::Heading(2), "Ti|tle"), "## Ti|tle");
         assert_eq!(run(Command::Heading(3), "#  Ti|tle"), "###  Ti|tle");
         assert_eq!(run(Command::Heading(0), "## Ti|tle"), "Ti|tle");
-        assert_eq!(run(Command::Heading(2), "## Ti|tle"), "## Ti|tle");
+        assert_eq!(run(Command::Heading(2), "## Ti|tle"), "Ti|tle");
+        assert_eq!(run(Command::Heading(2), "> ## Ti|tle"), "> Ti|tle");
+        assert_eq!(run(Command::Heading(2), "{## a\n\nb}"), "{## a\n\n## b}");
         assert_eq!(run(Command::Heading(1), "- it|em"), "- # it|em");
         assert_eq!(run(Command::Heading(1), "> |"), "> # |");
         assert_eq!(run(Command::Heading(1), "|"), "|");
@@ -1190,6 +1537,8 @@ mod tests {
         assert_eq!(run(Command::Blockquote, "{a\n\nb}\n"), "{> a\n>\n> b}\n");
         assert_eq!(run(Command::Blockquote, "{> a\n>\n> b}\n"), "{a\n\nb}\n");
         assert_eq!(run(Command::Blockquote, "|"), "|");
+        assert_eq!(run(Command::Blockquote, "{a\n  \nb}"), "{> a\n>   \n> b}");
+        assert_eq!(run(Command::Blockquote, "{> a\n>   \n> b}"), "{a\n  \nb}");
     }
 
     #[test]
@@ -1391,6 +1740,61 @@ mod tests {
             }
         }
 
+        /// A style changes how the selected words look, and nothing else that
+        /// one reads. Without any others there, the second time it is gone again.
+        #[test]
+        fn a_style_changes_only_the_selected_words(
+            parts in prop::collection::vec(prop::sample::select(vec![
+                "好", "写|作", "word", "é", "7", "，", "。", "“", "”", "《", "》", "(", ")", "#", "\"",
+                "7-8", " ", "\n", "`|code|`", "`|a\nb|`", "[|这里|](a)", "&amp;", "😀", "**|粗|字|**",
+                "*|斜|体|*", "~~|删|~~", "![|图|](b)", "<|https://a.b|>",
+            ]), 1..10),
+            a in any::<prop::sample::Index>(), b in any::<prop::sample::Index>(),
+            (style, cmd) in prop::sample::select(vec![
+                (Inline::Bold, Command::Bold),
+                (Inline::Italic, Command::Italic),
+                (Inline::Strike, Command::Strikethrough),
+                (Inline::Link, Command::Link),
+            ]),
+        ) {
+            // The selection doesn't begin or end in the middle of any marks.
+            let atoms: Vec<&str> = parts.iter().flat_map(|p| p.split('|')).collect();
+            let text = atoms.concat();
+            let place = |i: prop::sample::Index| atoms[..i.index(atoms.len() + 1)].concat().len();
+            let (a, b) = (place(a), place(b));
+            // Four spaces make code, which the page leaves out.
+            if a == b || text.contains("    ") {
+                return Ok(());
+            }
+            // With all of the text, as the page gives it.
+            let run = |text: &str, a, b| {
+                let out = apply(cmd, text, 0, a, b, &[])?;
+                let (range, with) = out.splice(text, 0)?;
+                let mut text = text.to_string();
+                text.replace_range(range, &with);
+                Some((text, out.anchor, out.caret))
+            };
+            // An empty link has no words yet.
+            let is_marked = |t: &str| t.len() > text.len() && !t.contains("[]()");
+            let Some((once, a, b)) = run(&text, a, b).filter(|(t, ..)| is_marked(t)) else {
+                return Ok(());
+            };
+            let (before, after) = (reading(&text), reading(&once));
+            prop_assert_eq!(before.len(), after.len(), "{:?} became {:?}", text, once);
+            for ((_, what, had), (at, now, has)) in before.iter().zip(&after) {
+                prop_assert_eq!(what, now, "{:?} became {:?}", text, once);
+                let mut wanted = *had;
+                // Where they don't work, nothing changes.
+                // After a link, it is the address that is selected.
+                let is_selected = style == Inline::Link || (a.min(b)..a.max(b)).contains(at);
+                wanted[style as usize] |= has[style as usize] && is_selected;
+                prop_assert_eq!(&wanted, has, "{} in {:?}, which became {:?}", now, text, once);
+            }
+            if style != Inline::Link && !before.iter().any(|(.., had)| had.contains(&true)) {
+                prop_assert_eq!(run(&once, a, b).map(|(t, ..)| t), Some(text));
+            }
+        }
+
         /// On plain words, an inline or line toggle applied twice gives the
         /// original text back.
         #[test]
@@ -1400,6 +1804,7 @@ mod tests {
             a in 0usize..60, b in 0usize..60,
             cmd in prop::sample::select(vec![
                 Command::Bold, Command::Italic, Command::Strikethrough, Command::InlineCode,
+                Command::Heading(2),
                 Command::Blockquote, Command::BulletedList, Command::NumberedList,
                 Command::TaskList,
             ]),
@@ -1418,7 +1823,8 @@ mod tests {
             // At the end of a word, the second one leaves the style.
             let leaves = anchor == caret
                 && !text[caret..].chars().next().is_some_and(is_word)
-                && cmd.is_inline();
+                && !matches!(cmd, Command::Heading(_) | Command::Blockquote
+                    | Command::BulletedList | Command::NumberedList | Command::TaskList);
             // Inline toggles must select something on the line they touch.
             if let Some((once, a1, c1)) = run_on(cmd, &text, anchor, caret) {
                 let (twice, _, _) = run_on(cmd, &once, a1, c1).expect("second toggle");

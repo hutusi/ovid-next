@@ -60,6 +60,16 @@ impl Colors {
             line: rgb(0x292c2e).into(),
         }
     }
+
+    /// The same for a paragraph that the writer isn't in.
+    pub fn dimmed(self) -> Self {
+        Self {
+            ink: self.faint,
+            muted: self.faint,
+            link: self.faint,
+            ..self
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -70,6 +80,8 @@ pub struct PageStyle {
     pub text_size: f32,
     /// The widest a line of text gets.
     pub column: f32,
+    /// Whether only the paragraph that the writer is in has its full colour.
+    pub dims_others: bool,
 }
 
 impl Default for PageStyle {
@@ -79,6 +91,7 @@ impl Default for PageStyle {
             colors: Colors::light(),
             text_size: 18.0,
             column: 648.0,
+            dims_others: false,
         }
     }
 }

@@ -53,6 +53,27 @@ fn main() -> anyhow::Result<()> {
     if pictures.wants("selected") {
         pictures.selected()?;
     }
+    for (name, words, appearance, language, wide) in [
+        ("format", "先写下来", Light, "en", 960.),
+        ("format-dark", "一个想法刚出现的时候", Dark, "zh-CN", 960.),
+        ("format-narrow", "再换回来", Light, "en", 460.),
+    ] {
+        if !pictures.wants(name) {
+            continue;
+        }
+        pictures.format(name, words, appearance, language, wide)?;
+    }
+    for (name, dim, appearance, language, wide) in [
+        ("focus", true, Light, "en", 1280.),
+        ("focus-dark", true, Dark, "zh-CN", 1280.),
+        ("focus-lit", false, Light, "en", 1280.),
+        ("focus-narrow", true, Light, "en", 460.),
+    ] {
+        if !pictures.wants(name) {
+            continue;
+        }
+        pictures.focus(name, dim, appearance, language, wide)?;
+    }
     let tag = Shelf::Tag("写作".into());
     for (name, appearance, language, wide, shelf) in [
         ("library", Light, "en", 1280., Some(Shelf::Everything)),
@@ -234,6 +255,50 @@ impl Pictures {
             }
         })?;
         self.save("selected", window, &mut cx)
+    }
+
+    fn focus(
+        &self,
+        name: &str,
+        dim: bool,
+        appearance: Appearance,
+        language: &str,
+        wide: f32,
+    ) -> anyhow::Result<()> {
+        let mut cx = Self::start(appearance, language);
+        cx.update(|cx| settings::change(cx, |s| (s.focus, s.dim) = (true, dim)));
+        self.with_words(name, "先写下来", wide, &mut cx)
+    }
+
+    fn format(
+        &self,
+        name: &str,
+        words: &str,
+        appearance: Appearance,
+        language: &str,
+        wide: f32,
+    ) -> anyhow::Result<()> {
+        self.with_words(name, words, wide, &mut Self::start(appearance, language))
+    }
+
+    /// The library, with these words selected.
+    fn with_words(
+        &self,
+        name: &str,
+        words: &str,
+        wide: f32,
+        cx: &mut HeadlessAppContext,
+    ) -> anyhow::Result<()> {
+        let window = self.open_library(&self.library, wide, cx)?;
+        window.update(cx, |view, window, cx| {
+            view.focus(window, cx);
+            let editor = view.shown().read(cx).editor().clone();
+            editor.update(cx, |e, cx| {
+                let at = e.text().find(words).unwrap_or_default();
+                e.select_range(at..at + words.len(), cx);
+            });
+        })?;
+        self.save(name, window.into(), cx)
     }
 
     fn library(

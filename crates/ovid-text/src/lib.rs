@@ -464,10 +464,10 @@ impl Buffer {
                 }
             }
         }
+        self.commit_group();
         if edits.is_empty() {
             return Ok(TextChange::None);
         }
-        self.commit_group();
         let mut log = Vec::with_capacity(edits.len());
         // Right to left, so each range is still where it was given.
         let splices: Vec<Splice> = edits

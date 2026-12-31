@@ -3,7 +3,8 @@
 use crate::editor::{Editor, Unit, actions::*, key_bindings};
 use crate::style::PageStyle;
 use gpui::{
-    Entity, EntityInputHandler as _, Focusable as _, TestAppContext, VisualTestContext, px, size,
+    Action as _, Entity, EntityInputHandler as _, Focusable as _, TestAppContext,
+    VisualTestContext, px, size,
 };
 use ovid_markdown::BlockIndex;
 use ovid_text::Buffer;
@@ -342,9 +343,49 @@ fn the_caret_stays_in_view(cx: &mut TestAppContext) {
     }
 }
 
+#[gpui::test]
+fn the_caret_stays_where_it_is_when_the_rows_change(cx: &mut TestAppContext) {
+    let text = "写作最难的部分，往往不是开头，而是坐下来之前的那十分钟。打开软件，整理文件夹，换一个字体，再换回来。";
+    let (e, cx) = open(&vec![text; 60].join("\n\n"), cx);
+    let place = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        e.update_in(cx, |e, window, cx| {
+            let at = e.buffer.byte_to_utf16(e.caret);
+            let bounds = e.bounds_for_range(at..at, Default::default(), window, cx);
+            f32::from(bounds.unwrap().center().y)
+        })
+    };
+    for _ in 0..50 {
+        cx.simulate_keystrokes("down");
+    }
+    let before = place(cx);
+    for wide in [460., 1000., 620., 800.] {
+        cx.simulate_resize(size(px(wide), px(600.)));
+        assert!((place(cx) - before).abs() < 1., "{wide} wide");
+    }
+    let style = PageStyle {
+        text_size: 26.,
+        ..PageStyle::default()
+    };
+    e.update(cx, |e, cx| e.set_style(style, cx));
+    assert!((place(cx) - before).abs() < 20.);
+    // Somewhere else, that is what one is looking at.
+    e.update_in(cx, |e, window, cx| {
+        e.scroll_by(2000., &window.text_system().clone());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let line = e.read_with(cx, |e, _| e.top.line);
+    cx.simulate_resize(size(px(500.), px(600.)));
+    cx.run_until_parked();
+    assert_eq!(e.read_with(cx, |e, _| e.top.line), line);
+}
+
 #[derive(Debug, Clone)]
 enum Step {
     Key(&'static str),
+    Quote,
+    Heading,
     Type(String),
     Compose(Vec<String>, &'static str, String),
     Click(f32, f32),
@@ -382,6 +423,7 @@ fn step() -> impl Strategy<Value = Step> {
         "cmd-v",
         "cmd-b",
         "cmd-i",
+        "cmd-k",
     ]);
     let text = prop::sample::select(vec![
         "写",
@@ -409,6 +451,8 @@ fn step() -> impl Strategy<Value = Step> {
     let again = key.clone();
     prop_oneof![
         6 => key.clone().prop_map(Step::Key),
+        1 => Just(Step::Quote),
+        1 => Just(Step::Heading),
         6 => text.prop_map(|t| Step::Type(t.to_owned())),
         3 => (prop::collection::vec("[a-z ']{0,6}", 1..4), again, "[一-龥，。]{0,3}")
             .prop_map(|(p, k, c)| Step::Compose(p, k, c)),
@@ -452,6 +496,121 @@ fn bold_leaves_code_in_lists_and_quotes_alone(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn paragraphs_are_made_headings_and_quotes(cx: &mut TestAppContext) {
+    let (e, cx) = open("第一段，\n还是第|一段。\n\n```\ncode\n```", cx);
+    cx.dispatch_action(Heading);
+    assert!(state(&e, cx).starts_with("第一段，\n## 还是第|一段。\n"));
+    cx.dispatch_action(Heading);
+    cx.dispatch_action(Quote);
+    let quoted = "> 第一段，\n> 还是第|一段。\n\n```\ncode\n```";
+    assert_eq!(state(&e, cx), quoted);
+    cx.dispatch_action(Quote);
+    // Code can be in a quote, but nothing can be a heading in code.
+    cx.dispatch_action(SelectAll);
+    cx.dispatch_action(Quote);
+    let quoted = "|> 第一段，\n> 还是第一段。\n>\n> ```\n> code\n> ```|";
+    assert_eq!(state(&e, cx), quoted);
+    let (e, cx) = open("```\nco|de\n```", cx);
+    cx.dispatch_action(Heading);
+    cx.dispatch_action(Link);
+    assert_eq!(state(&e, cx), "```\nco|de\n```");
+    // Front matter has to be the first thing in a file.
+    let (e, cx) = open("---\ntitle|: x\n---\n\n文", cx);
+    cx.dispatch_action(Quote);
+    assert_eq!(state(&e, cx), "---\ntitle|: x\n---\n\n文");
+}
+
+/// The second ⌘B changes nothing in the text, but what comes after it is new.
+#[gpui::test]
+fn undo_stops_where_a_style_was_left(cx: &mut TestAppContext) {
+    let (e, cx) = open("|", cx);
+    for (keys, words) in [("cmd-b", "粗"), ("cmd-b", "后")] {
+        cx.simulate_keystrokes(keys);
+        cx.simulate_input(words);
+    }
+    assert_eq!(state(&e, cx), "**粗**后|");
+    cx.simulate_keystrokes("cmd-z");
+    assert_eq!(state(&e, cx), "**粗**|");
+}
+
+/// For each change the page is read again, so a long list would take long.
+#[gpui::test]
+fn a_command_is_one_change(cx: &mut TestAppContext) {
+    let list = ["- 一项"; 300].join("\n");
+    let (e, cx) = open(&list, cx);
+    let changes = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = changes.clone();
+    let _counting = cx.update(|_, cx| cx.subscribe(&e, move |_, _, _| count.set(count.get() + 1)));
+    cx.dispatch_action(Quote);
+    assert_eq!(changes.get(), 1);
+    assert_eq!(
+        e.read_with(cx, |e, _| e.text().matches("> - ").count()),
+        300
+    );
+    cx.dispatch_action(Undo);
+    assert_eq!(e.read_with(cx, |e, _| e.text()), list);
+}
+
+/// Shift and the arrows go there, with nothing of the next paragraph selected.
+#[gpui::test]
+fn a_selection_up_to_a_paragraph_is_not_in_it(cx: &mut TestAppContext) {
+    for next in ["第二段", "```\ncode\n```"] {
+        let (e, cx) = open(&format!("|第一段\n\n{next}"), cx);
+        cx.simulate_keystrokes("shift-cmd-right shift-right");
+        assert_eq!(state(&e, cx), format!("|第一段\n\n|{next}"));
+        assert_eq!(e.read_with(cx, |e, _| e.paragraphs()), 0..=1);
+        cx.dispatch_action(Quote);
+        assert_eq!(state(&e, cx), format!("|> 第一段\n\n|{next}"));
+        cx.dispatch_action(Quote);
+        assert_eq!(state(&e, cx), format!("|第一段\n\n|{next}"));
+    }
+}
+
+#[gpui::test]
+fn words_are_linked_in_one_step(cx: &mut TestAppContext) {
+    let (e, cx) = open("看这|里。", cx);
+    cx.simulate_keystrokes("shift-left cmd-k");
+    assert_eq!(state(&e, cx), "看[这](|)里。");
+    insert(&e, "https://a.b", cx);
+    // Again, to change the address.
+    cx.simulate_keystrokes("cmd-k");
+    assert_eq!(state(&e, cx), "看[这](|https://a.b|)里。");
+    cx.simulate_keystrokes("cmd-z cmd-z");
+    assert_eq!(e.read_with(cx, |e, _| e.text()), "看这里。");
+}
+
+/// Where they are is what something can be shown beside.
+#[gpui::test]
+fn selected_words_have_a_place(cx: &mut TestAppContext) {
+    let place = |e: &Entity<Editor>, cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        e.update_in(cx, |e, window, _| e.selected_words(window))
+    };
+    let long = format!("第一段|\n\n{}", ["字"; 200].join("\n\n"));
+    let (e, cx) = open(&long, cx);
+    assert_eq!(place(&e, cx), None);
+    cx.simulate_keystrokes("shift-left");
+    let [first, last] = place(&e, cx).unwrap();
+    assert!(first == last && first.size.width > px(10.));
+    // Only what is in view counts.
+    cx.simulate_keystrokes("cmd-a");
+    let [first, last] = place(&e, cx).unwrap();
+    assert!(first.top() < last.top() && last.top() < px(600.));
+    // In code there is nothing to do with them.
+    for (text, word) in [
+        ("```\ncode\n```", "code"),
+        ("- 项\n\n  ```\n  code\n  ```", "code"),
+        ("> | 甲 | 乙 |\n> |-|-|", "甲"),
+    ] {
+        let (e, cx) = open(&format!("|{text}"), cx);
+        let at = text.find(word).unwrap();
+        e.update(cx, |e, cx| e.select_range(at..at + word.len(), cx));
+        assert_eq!(place(&e, cx), None, "{text}");
+        assert_eq!(e.read_with(cx, |e, _| e.selected.len()), 1, "{text}");
+    }
+}
+
+#[gpui::test]
 fn pasting_nothing_takes_nothing(cx: &mut TestAppContext) {
     let (e, cx) = open("原文|", cx);
     cx.dispatch_action(SelectAll);
@@ -464,7 +623,9 @@ fn pasting_nothing_takes_nothing(cx: &mut TestAppContext) {
 #[gpui::test]
 fn no_command_touches_a_word_being_composed(cx: &mut TestAppContext) {
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("贴".into()));
-    for binding in key_bindings() {
+    let keys = key_bindings();
+    let keys = keys.iter().map(|binding| binding.action().boxed_clone());
+    for action in keys.chain([Heading.boxed_clone(), Quote.boxed_clone()]) {
         let (e, cx) = open("第一段\n\n字|。\n\n第三段", cx);
         // Something to undo and, after that, something to redo.
         insert(&e, "甲", cx);
@@ -473,9 +634,9 @@ fn no_command_touches_a_word_being_composed(cx: &mut TestAppContext) {
         let before = e.read_with(cx, |e, _| e.text());
         compose(&e, "ni", cx);
         let composing = state(&e, cx);
-        cx.update(|window, cx| window.dispatch_action(binding.action().boxed_clone(), cx));
+        cx.update(|window, cx| window.dispatch_action(action.boxed_clone(), cx));
         cx.run_until_parked();
-        let name = binding.action().name();
+        let name = action.name();
         assert_eq!(state(&e, cx), composing, "{name}");
         // What is there to save is what was there before the word.
         assert_eq!(
@@ -512,6 +673,8 @@ fn any_editing_holds_together() {
         for step in &steps {
             match step {
                 Step::Key(keys) => vcx.simulate_keystrokes(keys),
+                Step::Quote => vcx.dispatch_action(Quote),
+                Step::Heading => vcx.dispatch_action(Heading),
                 Step::Type(text) => insert(&e, text, vcx),
                 Step::Compose(parts, key, commit) => {
                     let before = e.read_with(vcx, |e, _| e.text());
@@ -548,4 +711,27 @@ fn any_editing_holds_together() {
     if let Err(e) = result {
         panic!("{e}");
     }
+}
+
+#[gpui::test]
+fn a_paragraph_is_all_that_belongs_together(cx: &mut TestAppContext) {
+    let text = "# 题\n第一行\n第二行\n\n- 甲\n- 乙\n\n```\na\n\nb\n```\n\n末段";
+    let (e, cx) = open(text, cx);
+    let mut at = |from: &str, to: &str| {
+        let place = |words| text.find(words).unwrap();
+        e.update(cx, |e, cx| {
+            e.select_range(place(from)..place(to), cx);
+            e.paragraphs()
+        })
+    };
+    assert_eq!(at("题", "题"), 0..=0);
+    assert_eq!(at("二", "二"), 1..=2);
+    // At its end, and on the blank line where the next one is going to be.
+    assert_eq!(at("\n\n- 甲", "\n\n- 甲"), 1..=2);
+    assert_eq!(at("\n- 甲", "\n- 甲"), 3..=3);
+    // With the blank line after it, of which there is nothing to see.
+    assert_eq!(at("乙", "乙"), 4..=6);
+    assert_eq!(at("b", "b"), 7..=11);
+    assert_eq!(at("末", "末"), 13..=13);
+    assert_eq!(at("二", "甲"), 1..=6);
 }

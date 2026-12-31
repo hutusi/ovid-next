@@ -8,7 +8,7 @@
 
 use crate::breaks::{Advances, wrap};
 use crate::script::{self, Script};
-use crate::style::{LineKind, Metrics, PageStyle};
+use crate::style::{Colors, LineKind, Metrics, PageStyle};
 use gpui::{
     App, Bounds, Font, FontStyle, FontWeight, Hsla, Pixels, Point, ShapedLine, SharedString,
     StrikethroughStyle, TextAlign, TextRun, UnderlineStyle, Window, WindowTextSystem, fill, font,
@@ -53,6 +53,8 @@ pub struct LineSpec {
     pub marked: Option<Range<usize>>,
     /// The caret or the selection is on this line.
     pub active: bool,
+    /// The writer is in another paragraph.
+    pub dim: bool,
     /// The column's width in pixels, as bits so that it can be hashed.
     pub width: u32,
 }
@@ -186,6 +188,10 @@ impl LaidLine {
         let width = f32::from_bits(spec.width);
         let setter = Setter {
             style,
+            colors: match spec.dim {
+                true => style.colors.dimmed(),
+                false => style.colors,
+            },
             text_system,
             kind: spec.kind,
             size: metrics.size,
@@ -600,7 +606,7 @@ fn label(text: &str, prefix: &Prefix, spec: &LineSpec, setter: &Setter, scale: f
     } else {
         setter.size
     };
-    let color = setter.style.colors.faint;
+    let color = setter.colors.faint;
     let shaped = setter.plain(&drawn, size, color);
     let ends = drawn.char_indices().map(|(i, _)| i).chain([drawn.len()]);
     let marks = marker
@@ -638,6 +644,7 @@ fn label(text: &str, prefix: &Prefix, spec: &LineSpec, setter: &Setter, scale: f
 /// Sets text in the page's fonts.
 struct Setter<'a> {
     style: &'a PageStyle,
+    colors: Colors,
     text_system: &'a WindowTextSystem,
     kind: LineKind,
     size: f32,
@@ -670,7 +677,7 @@ impl Setter<'_> {
     }
 
     fn color(&self, look: Look) -> Hsla {
-        let colors = &self.style.colors;
+        let colors = &self.colors;
         match self.kind {
             _ if look.has(Look::MARK) => colors.faint,
             _ if look.has(Look::LINK) || look.has(Look::TAG) => colors.link,
@@ -708,7 +715,7 @@ impl Setter<'_> {
                     background_color: None,
                     underline: marked.then(|| UnderlineStyle {
                         thickness: px(1.0),
-                        color: Some(self.style.colors.faint),
+                        color: Some(self.colors.faint),
                         wavy: false,
                     }),
                     strikethrough: look.has(Look::STRIKE).then(|| StrikethroughStyle {

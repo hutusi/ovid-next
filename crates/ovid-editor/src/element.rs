@@ -37,12 +37,37 @@ impl Editor {
         let column = (width - MARGIN * 2.0)
             .clamp(80.0, self.style.column)
             .floor();
+        self.reflowed |= self.view.width != column;
         self.view = View {
             origin: bounds.origin,
             height,
             left: ((width - column) / 2.0).max(0.0).floor(),
             width: column,
         };
+    }
+
+    /// The rows of the selection that are in view.
+    fn selected_rows(&self, lines: &[Placed]) -> Vec<Bounds<Pixels>> {
+        let selection = self.selection();
+        let mut rows = vec![];
+        for placed in lines {
+            let Some(laid) = &placed.laid else { continue };
+            let start = self.buffer.line_start(placed.line);
+            let end = self.buffer.line_end(placed.line);
+            if selection.is_empty() || selection.start > end || selection.end <= start {
+                continue;
+            }
+            let part = selection.start.max(start) - start..selection.end.min(end) - start;
+            let height = laid.metrics.row;
+            for (row, x0, x1) in laid.selected(part, selection.end > end) {
+                let y = placed.y + row as f32 * height;
+                if y + height > 0.0 && y < self.view.height {
+                    let at = self.view.origin + point(px(self.view.left + x0), px(y));
+                    rows.push(Bounds::new(at, size(px(x1 - x0), px(height))));
+                }
+            }
+        }
+        rows
     }
 }
 
@@ -97,16 +122,24 @@ impl Element for EditorElement {
         let ts = window.text_system().clone();
         let lines = self.editor.update(cx, |e, _| {
             e.measure(bounds);
+            if std::mem::take(&mut e.reflowed) {
+                e.hold_caret(&ts);
+            }
             if std::mem::take(&mut e.follow) {
                 e.follow_caret(&ts);
             } else {
                 e.settle(&ts);
             }
-            let caret_line = e.buffer.line_of(e.caret);
+            let (caret_line, caret_y, row) = e.caret_row(&ts);
+            e.caret_y = None;
             let mut lines = vec![];
             let mut y = -e.top.y;
             let mut line = e.top.line;
             while y < e.view.height && line < e.buffer.len_lines() {
+                if line == caret_line {
+                    let y = y + caret_y;
+                    e.caret_y = (y > -row && y < e.view.height).then_some(y);
+                }
                 let is_gap = line != caret_line && e.page.is_gap(&e.buffer, &e.style, line);
                 let height = e.height(line, &ts);
                 let above = if is_gap { 0.0 } else { e.above(line) };
@@ -120,6 +153,7 @@ impl Element for EditorElement {
                 line += 1;
             }
             e.page.end_frame();
+            e.selected = e.selected_rows(&lines);
             lines
         });
         Painted {
@@ -152,9 +186,9 @@ impl Element for EditorElement {
 fn paint_page(editor: &Entity<Editor>, lines: &[Placed], window: &mut Window, cx: &mut App) {
     let e = editor.read(cx);
     let (style, view) = (e.style.clone(), e.view);
-    let (selection, caret, upstream) = (e.selection(), e.caret, e.upstream);
+    let (selected, caret, upstream) = (e.selected.clone(), e.caret, e.upstream);
     let focused = e.focus.is_focused(window) && window.is_window_active();
-    let show_caret = focused && e.caret_on && selection.is_empty();
+    let show_caret = focused && e.caret_on && e.selection().is_empty();
     let placeholder = e.placeholder.clone().filter(|_| e.buffer.len_bytes() == 0);
     let origin = |y: f32| view.origin + point(px(view.left), px(y));
 
@@ -182,19 +216,10 @@ fn paint_page(editor: &Entity<Editor>, lines: &[Placed], window: &mut Window, cx
     ground(&mut code, window);
 
     let mut caret_at = None;
-    let mut selected = vec![];
     for placed in lines {
         let Some(laid) = &placed.laid else { continue };
         let start = e.buffer.line_start(placed.line);
         let end = e.buffer.line_end(placed.line);
-        if !selection.is_empty() && selection.start <= end && selection.end > start {
-            let part = selection.start.max(start) - start..selection.end.min(end) - start;
-            for (row, x0, x1) in laid.selected(part, selection.end > end) {
-                let y = placed.y + row as f32 * laid.metrics.row;
-                let at = origin(y) + point(px(x0), px(0.0));
-                selected.push(Bounds::new(at, size(px(x1 - x0), px(laid.metrics.row))));
-            }
-        }
         if show_caret && (start..=end).contains(&caret) {
             let (row, x) = laid.caret(caret - start, upstream);
             let (top, height) = laid.caret_box();
@@ -291,7 +316,10 @@ fn listen(editor: &Entity<Editor>, hitbox: &Hitbox, window: &mut Window) {
     let e = editor.clone();
     window.on_mouse_event(move |event: &MouseUpEvent, _, _, cx| {
         if event.button == MouseButton::Left && e.read(cx).drag.is_some() {
-            e.update(cx, |e, _| e.drag = None);
+            e.update(cx, |e, cx| {
+                e.drag = None;
+                cx.notify();
+            });
         }
     });
 

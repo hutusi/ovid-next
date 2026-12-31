@@ -54,6 +54,9 @@ fn step() -> impl Strategy<Value = Step> {
         "editor::SelectAll",
         "editor::Backspace",
         "editor::Newline",
+        "editor::Link",
+        "editor::Heading",
+        "editor::Quote",
         "editor::Paste",
         "editor::Left",
     ];

@@ -6,6 +6,7 @@ use super::moving::{TRASH, start};
 use super::*;
 use gpui::Action;
 use ovid_app::library::LibraryView;
+use ovid_app::settings::Focus;
 use ovid_app::{Find, MoveToFolder, MoveToTrash, New, Rename, windows};
 use ovid_library::folder::look;
 use ovid_library::name::stem;
@@ -45,6 +46,8 @@ enum Step {
     Write(usize),
     Remove(usize),
     Look,
+    /// Put the list away, or have it back.
+    Focus,
     Close,
 }
 
@@ -74,6 +77,7 @@ fn step() -> impl Strategy<Value = Step> {
         2 => (0usize..4).prop_map(Step::Write),
         2 => (0usize..4).prop_map(Step::Remove),
         2 => Just(Step::Look),
+        1 => Just(Step::Focus),
         1 => Just(Step::Close),
     ]
 }
@@ -349,6 +353,7 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
                 }
             }
             Step::Look => model.view.update(&mut model.cx, |v, cx| v.look(cx)),
+            Step::Focus => at_once(&mut model.cx, vec![Focus.boxed_clone()]),
             Step::Close => closes = model.close(),
         }
         model

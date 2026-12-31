@@ -5,7 +5,7 @@ use crate::style::{LineKind, PageStyle};
 use crate::{element::EditorElement, words};
 use actions::*;
 use gpui::{
-    App, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement,
+    App, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement,
     IntoElement, KeyBinding, ParentElement, Pixels, Point, Render, SharedString, Styled, Task,
     Window, WindowTextSystem, div,
 };
@@ -13,7 +13,7 @@ use ovid_markdown::BlockIndex;
 use ovid_markdown::commands::{self, Command, Outcome};
 use ovid_markdown::continuation::{self, Lines};
 use ovid_text::{Buffer, OpenError, Reverted, Snapshot, State, TextChange};
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::time::{Duration, Instant};
 
 #[allow(missing_docs)]
@@ -58,6 +58,9 @@ pub mod actions {
             Paste,
             Bold,
             Italic,
+            Link,
+            Heading,
+            Quote,
         ]
     );
 }
@@ -114,6 +117,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("cmd-v", Paste, on),
         KeyBinding::new("cmd-b", Bold, on),
         KeyBinding::new("cmd-i", Italic, on),
+        KeyBinding::new("cmd-k", Link, on),
     ]
 }
 
@@ -169,8 +173,15 @@ pub struct Editor {
     pub(crate) view: View,
     /// Bring the caret into view when next drawn.
     pub(crate) follow: bool,
+    /// How far below the view's top the caret's row is, if it is in view.
+    pub(crate) caret_y: Option<f32>,
+    /// The rows are other ones than those last drawn: the column has got
+    /// another width, or the text another size.
+    pub(crate) reflowed: bool,
     /// What the mouse pressed on, while it is down.
     pub(crate) drag: Option<(Range<usize>, Unit)>,
+    /// The rows of the selection that are in view, where they are drawn.
+    pub(crate) selected: Vec<Bounds<Pixels>>,
     pub(crate) caret_on: bool,
     pub(crate) placeholder: Option<SharedString>,
     blink: Option<Task<()>>,
@@ -230,7 +241,10 @@ impl Editor {
             },
             view: View::default(),
             follow: false,
+            caret_y: None,
+            reflowed: false,
             drag: None,
+            selected: vec![],
             caret_on: true,
             placeholder: None,
             blink: None,
@@ -249,6 +263,7 @@ impl Editor {
     pub fn set_style(&mut self, style: PageStyle, cx: &mut Context<Self>) {
         self.style = style;
         self.page.restyle();
+        self.reflowed = true;
         cx.notify();
     }
 
@@ -315,6 +330,20 @@ impl Editor {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
     }
 
+    /// The first and the last row in view of the words that are selected, once
+    /// the page is drawn. None as long as the mouse is still selecting them,
+    /// or if they are code or the like, where marks would be part of it.
+    pub fn selected_words(&self, window: &Window) -> Option<[Bounds<Pixels>; 2]> {
+        let rows = [*self.selected.first()?, *self.selected.last()?];
+        let is_done = self.drag.is_none() && !self.is_composing();
+        let line = self.buffer.line_of(self.selection().start);
+        let is_prose = || {
+            let literal = self.page.literal_lines(&self.buffer, line..=line);
+            literal.is_empty()
+        };
+        (is_done && self.focus.is_focused(window) && is_prose()).then_some(rows)
+    }
+
     /// Put the caret at `offset`, or as near as a caret can be.
     pub fn place_caret(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.select_range(offset..offset, cx);
@@ -333,7 +362,29 @@ impl Editor {
             caret: self.caret,
             selection: self.selection(),
             marked: self.marked.clone(),
+            lit: self.style.dims_others.then(|| self.paragraphs()),
         }
+    }
+
+    /// The line that the caret is in, or those with something selected in them.
+    /// One that the selection only gets to the start of isn't one of them.
+    fn selected_lines(&self) -> RangeInclusive<usize> {
+        let selection = self.selection();
+        let first = self.buffer.line_of(selection.start);
+        let last = self.buffer.line_of(selection.end);
+        match last > first && selection.end == self.buffer.line_start(last) {
+            true => first..=last - 1,
+            false => first..=last,
+        }
+    }
+
+    /// The lines of all paragraphs that these are in.
+    pub(crate) fn paragraphs(&self) -> RangeInclusive<usize> {
+        let lines = self.selected_lines();
+        let blocks = self.page.whole_blocks(&self.buffer, &lines);
+        // A block has the line break at its end, too.
+        let last = self.buffer.line_of(blocks.end.saturating_sub(1));
+        self.buffer.line_of(blocks.start)..=last.max(*lines.end())
     }
 
     // Changing the text.
@@ -396,13 +447,13 @@ impl Editor {
         self.buffer.commit_group();
     }
 
+    /// Do what a command has worked out, as one change and one undo step.
     fn apply(&mut self, outcome: &Outcome, cx: &mut Context<Self>) {
-        self.buffer.commit_group();
-        // From the last, so that the offsets of the others still hold.
-        for edit in outcome.edits.iter().rev() {
-            self.splice(edit.range.clone(), &edit.text, cx);
-        }
-        self.buffer.commit_group();
+        let edits = outcome.edits.iter();
+        let edits: Vec<_> = edits.map(|e| (e.range.clone(), e.text.as_str())).collect();
+        let change = self.buffer.replace_all(&edits);
+        debug_assert!(change.is_ok(), "{edits:?}");
+        self.text_changed(change.unwrap_or(TextChange::None), cx);
         self.select(outcome.anchor, outcome.caret);
         self.touched(cx);
     }
@@ -673,14 +724,32 @@ impl Editor {
         self.format(Command::Italic, cx);
     }
 
+    fn link(&mut self, _: &Link, _: &mut Window, cx: &mut Context<Self>) {
+        self.format(Command::Link, cx);
+    }
+
+    fn heading(&mut self, _: &Heading, _: &mut Window, cx: &mut Context<Self>) {
+        // The first level is the title's.
+        self.format(Command::Heading(2), cx);
+    }
+
+    fn quote(&mut self, _: &Quote, _: &mut Window, cx: &mut Context<Self>) {
+        // Front matter is only that with nothing before it.
+        let line = self.buffer.line_of(self.selection().start);
+        if self.page.kind(&self.buffer, line) != LineKind::FrontMatter {
+            self.format(Command::Blockquote, cx);
+        }
+    }
+
     fn format(&mut self, command: Command, cx: &mut Context<Self>) {
-        let sel = self.selection();
-        let lines = self.buffer.line_of(sel.start)..=self.buffer.line_of(sel.end);
-        let range = self.page.whole_blocks(&self.buffer, &lines);
-        // Marks inside code would be part of the code.
-        let literal = match command.is_inline() {
-            true => self.page.literal_lines(&self.buffer, lines),
-            false => vec![],
+        let lines = self.selected_lines();
+        let blocks = self.page.whole_blocks(&self.buffer, &lines);
+        // The selection may end at the start of the line after.
+        let range = blocks.start..blocks.end.max(self.selection().end);
+        // Marks inside code would be part of the code. A quote is around it.
+        let literal = match command {
+            Command::Blockquote => vec![],
+            _ => self.page.literal_lines(&self.buffer, lines),
         };
         let Some(region) = self.buffer.slice(range.clone()) else {
             return;
@@ -936,15 +1005,30 @@ impl Editor {
         self.top_start = (self.buffer.revision(), start);
     }
 
-    /// Scroll no further than needed for the caret's row to be in view.
-    pub(crate) fn follow_caret(&mut self, ts: &WindowTextSystem) {
-        self.settle(ts);
+    /// The caret's line, how far down in it the caret's row is, and how high.
+    pub(crate) fn caret_row(&mut self, ts: &WindowTextSystem) -> (usize, f32, f32) {
         let line = self.buffer.line_of(self.caret);
         let laid = self.laid(line, ts);
         let start = self.buffer.line_start(line);
         let (row, _) = laid.caret(self.caret - start, self.upstream);
-        let from = self.above(line) + row as f32 * laid.metrics.row;
-        let margin = laid.metrics.row.min(self.view.height / 4.0);
+        let height = laid.metrics.row;
+        (line, self.above(line) + row as f32 * height, height)
+    }
+
+    /// Have the caret's row where it was, now that there are other rows above
+    /// it. If it wasn't in view, the top line stays instead.
+    pub(crate) fn hold_caret(&mut self, ts: &WindowTextSystem) {
+        if let Some(y) = self.caret_y {
+            let (line, from, _) = self.caret_row(ts);
+            self.top = Top { line, y: from - y };
+        }
+    }
+
+    /// Scroll no further than needed for the caret's row to be in view.
+    pub(crate) fn follow_caret(&mut self, ts: &WindowTextSystem) {
+        self.settle(ts);
+        let (line, from, height) = self.caret_row(ts);
+        let margin = height.min(self.view.height / 4.0);
 
         if line < self.top.line || (line == self.top.line && from - margin < self.top.y) {
             self.top = Top {
@@ -957,7 +1041,7 @@ impl Editor {
         // How far below the view's top the row ends. A caret far down is
         // reached from its own line, not by measuring all between.
         let limit = self.view.height - margin;
-        let mut bottom = from + laid.metrics.row - self.top.y;
+        let mut bottom = from + height - self.top.y;
         let mut above = self.top.line;
         while above < line && bottom <= limit {
             bottom += self.height(above, ts);
@@ -966,7 +1050,7 @@ impl Editor {
         if bottom > limit {
             self.top = Top {
                 line,
-                y: from + laid.metrics.row - limit,
+                y: from + height - limit,
             };
             self.settle(ts);
         }
@@ -1127,6 +1211,9 @@ impl Render for Editor {
             .on_action(Self::command(Self::paste, cx))
             .on_action(Self::command(Self::bold, cx))
             .on_action(Self::command(Self::italic, cx))
+            .on_action(Self::command(Self::link, cx))
+            .on_action(Self::command(Self::heading, cx))
+            .on_action(Self::command(Self::quote, cx))
             .child(EditorElement::new(cx.entity()))
     }
 }
