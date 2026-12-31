@@ -97,7 +97,8 @@ impl Search {
 
     /// Those of the places found that can be replaced: there is no mark in them, and
     /// they aren't part of an address. All of the piece is asked, because the name of
-    /// one can be far from where it is given.
+    /// one can be far from where it is given. Each place is compared with each address,
+    /// which takes long only if there are thousands: 102 is the most in a real piece.
     fn replaceable(&self, buffer: &Buffer) -> Vec<Range<usize>> {
         let addresses = addresses(&buffer.text());
         let is_word = |found: &Range<usize>| {
@@ -270,6 +271,7 @@ mod tests {
             "\n[写]: https://写.org \"写\"\n",
             "\n[作]: 写.md\n",
             "<https://a.org/写>",
+            "https://a.org/O'写 ",
             "#写 ",
             "# ",
             "> ",
@@ -291,12 +293,13 @@ mod tests {
         prop::collection::vec(part, 0..24).prop_map(|parts| parts.concat())
     }
 
-    /// Where the links and pictures in `text` lead.
+    /// Where the links and pictures in `text` lead, and the web addresses in it.
     fn destinations(text: &str) -> Vec<String> {
         let all = decorate(text, 0);
         let links = all.links.into_iter().map(|link| link.dest);
         let images = all.images.into_iter().map(|image| image.dest);
-        links.chain(images).collect()
+        let others = text.matches("https://a.org/O'写").map(str::to_owned);
+        links.chain(images).chain(others).collect()
     }
 
     proptest! {

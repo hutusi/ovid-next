@@ -1,4 +1,4 @@
-//! Which parts of a piece say where something leads, and aren't words.
+//! Which parts of a piece aren't words: they say where something leads, or what it is.
 
 use crate::{dialect_options, front_matter};
 use pulldown_cmark::{Event, LinkType, Parser, Tag, TagEnd};
@@ -10,17 +10,22 @@ use std::sync::LazyLock;
 /// another piece. In Chinese the next word can follow without a space, and can't be told
 /// from the end of the address. It counts as that.
 static IN_WORDS: LazyLock<Regex> = LazyLock::new(|| {
-    let part = r"[\p{L}\p{N}._~:/?#@!$&+,;=%-]";
+    let part = r"[\p{L}\p{N}._~:/?#@!$&'+,;=%-]";
     regex(&format!(
         r"(?i)(?:https?://|www\.)(?:{part}|\({part}*\)|\[{part}*\])+|\[\[[^\]\n]+\]\]"
     ))
 });
 
 /// A tag of HTML, in a block of it.
-static TAG: LazyLock<Regex> = LazyLock::new(|| regex("<[^<>]+>"));
+static TAG: LazyLock<Regex> = LazyLock::new(|| regex(r#"<(?:"[^"]*"|'[^']*'|[^<>"'])+>"#));
 
-/// A path in front matter, such as that of a cover.
-static PATH: LazyLock<Regex> = LazyLock::new(|| regex(r#"[\s"']\.{0,2}/[^\s"']+"#));
+/// What isn't words in front matter: the name of a field, a picture, such as a cover, and
+/// any other path that shows it is one.
+static IN_FRONT: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r#"(?im)^[ -]*[\w-]+:|.+\.(?:png|jpe?g|gif|webp|svg|avif)\b|[\s"']\.{0,2}/[^\s"'][^"'\n]*"#,
+    )
+});
 
 #[allow(clippy::expect_used)]
 fn regex(pattern: &str) -> Regex {
@@ -29,6 +34,7 @@ fn regex(pattern: &str) -> Regex {
 
 /// The parts of `text`, a whole piece, that lead somewhere: all of a link or a picture but
 /// the words that are shown for it, and all of it if those are its address or its name.
+/// With them comes what else isn't words in front matter.
 pub fn addresses(text: &str) -> Vec<Range<usize>> {
     let find = |regex: &Regex, within: Range<usize>| -> Vec<_> {
         let text = text.get(within.clone()).unwrap_or_default();
@@ -38,7 +44,7 @@ pub fn addresses(text: &str) -> Vec<Range<usize>> {
     };
     let front = front_matter(text).map_or(0, |front| front.range.end);
     let mut all = find(&IN_WORDS, 0..text.len());
-    all.extend(find(&PATH, 0..front));
+    all.extend(find(&IN_FRONT, 0..front));
 
     let body = text.get(front..).unwrap_or_default();
     let events = Parser::new_ext(body, dialect_options()).into_offset_iter();
@@ -112,6 +118,7 @@ mod tests {
         for (text, left) in [
             ("见https://a.org/写（作），再写", "见（作），再写"),
             ("https://a.org/w_(x)?a[写]=写&b 写", " 写"),
+            ("https://a.org/O'写/写", ""),
             ("[见](https://a.org/w_(x))写 WWW.写.org 写", "见写  写"),
             ("**https://a.org**写 `https://a.org`写", "****写 ``写"),
             ("见[[写作]]和[[写作|写]]", "见和"),
@@ -124,6 +131,7 @@ mod tests {
     fn a_tag_leads_somewhere_and_what_is_in_it_does_not() {
         for (text, left) in [
             ("写<img src='写.png'>作", "写作"),
+            ("<div>\n<img alt='1 > 0' src='写.png'>\n</div>", "\n\n"),
             // Code is only text.
             ("`<a href=写.md>`", "`<a href=写.md>`"),
             (
@@ -136,9 +144,9 @@ mod tests {
     }
 
     #[test]
-    fn front_matter_has_words_and_paths() {
-        let text = "---\ntitle: 写/作\ncover: \"/images/写.jpg\"\nmore: ./写.md\ntags: [写/作]\n---\n\n[写]\n\n[写]: /写";
-        let left = "---\ntitle: 写/作\ncover:\"\nmore:\ntags: [写/作]\n---\n\n\n\n";
-        assert_eq!(words(text), left.replace("cover:\"", "cover: \""));
+    fn front_matter_has_words_too() {
+        let text = "---\ntitle: 写/作 / 写\ncover: 图/写 1.JPG\nmore: \"/写 作.md\"\ntags: [写/作]\n---\n\n[写]\n\n[写]: /写";
+        let left = "---\n 写/作 / 写\n\n \"\n [写/作]\n---\n\n\n\n";
+        assert_eq!(words(text), left);
     }
 }
