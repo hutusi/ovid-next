@@ -138,13 +138,7 @@ impl VersionsView {
             version.map(|version| version.file.clone()),
             self.now.clone(),
         );
-        let compared = cx.background_spawn(async move {
-            // One that can't be read is shown as no other than now.
-            let (held, then) = file.and_then(|file| read(&file)).unzip();
-            let compared = Comparison::of(then.as_deref().unwrap_or(&now), &now);
-            let changes = say_changes(&compared);
-            (held, compared, changes)
-        });
+        let compared = cx.background_spawn(async move { compare(file.as_deref(), &now) });
         self._reading = cx.spawn_in(window, async move |this, cx| {
             let (held, compared, changes) = compared.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -315,6 +309,22 @@ fn read(file: &Path) -> Option<(Vec<u8>, String)> {
     Some((held, text))
 }
 
+/// What the version in `file` holds, what has changed since then, and how to say it.
+/// Without a file it is the piece as it is now.
+fn compare(file: Option<&Path>, now: &str) -> (Option<Vec<u8>>, Comparison, String) {
+    let (held, then) = match file.map(read) {
+        None => (None, now.to_owned()),
+        Some(Some((held, then))) => (Some(held), then),
+        Some(None) => {
+            let says = t!("versions.unreadable").into_owned();
+            return (None, Comparison::default(), says);
+        }
+    };
+    let compared = Comparison::of(&then, now);
+    let changes = say_changes(&compared);
+    (held, compared, changes)
+}
+
 fn say_changes(compared: &Comparison) -> String {
     let words = |ranges: &[_]| {
         let words = ranges
@@ -383,5 +393,30 @@ impl Render for VersionsView {
                 true => d.child(self.column(theme, cx)).child(theme.beside(page)),
                 false => d.child(page),
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Another app may have written it in an old encoding, or it is gone since.
+    #[test]
+    fn a_version_that_cant_be_shown_isnt_said_to_be_the_same() {
+        let folder = tempfile::TempDir::new().unwrap();
+        let file = folder.path().join("a.md");
+        for text in [Some("昨天".as_bytes()), Some(&[0xD7, 0xF2]), None] {
+            match text {
+                Some(text) => std::fs::write(&file, text).unwrap(),
+                None => std::fs::remove_file(&file).unwrap(),
+            }
+            let (held, compared, changes) = compare(Some(&file), "今天");
+            let can_be_shown = held.is_some();
+            assert_eq!(can_be_shown, text == Some("昨天".as_bytes()));
+            assert_eq!(can_be_shown, compared.text.contains("今天"));
+            assert_eq!(can_be_shown, changes == "2 added and 2 removed since then");
+            assert_ne!(changes, "No words changed since then");
+        }
+        assert_eq!(compare(None, "今天").1.text, "今天");
     }
 }

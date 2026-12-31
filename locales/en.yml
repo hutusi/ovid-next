@@ -65,6 +65,7 @@ versions:
   at: "%{day}, %{time}"
   changes: "%{added} added and %{removed} removed since then"
   no_changes: No words changed since then
+  unreadable: Ovid can’t show this version
   between: "What changed between %{when} and now"
   go_back: Go back to this version
   note: While you write, Ovid keeps a version every ten minutes or so, on this Mac only.

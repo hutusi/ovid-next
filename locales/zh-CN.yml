@@ -65,6 +65,7 @@ versions:
   at: "%{day} %{time}"
   changes: "之后加了 %{added}，删了 %{removed}"
   no_changes: 之后文字没有变
+  unreadable: Ovid 无法显示这个版本
   between: "从 %{when} 到现在的改动"
   go_back: 回到这个版本
   note: 写作时，Ovid 大约每十分钟留一个版本，只存在这台 Mac 上。
