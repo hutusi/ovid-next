@@ -771,3 +771,13 @@ fn a_comparison_shows_no_marks_that_stayed(cx: &mut TestAppContext) {
     });
     assert_eq!(spec.unwrap().hidden.len(), 2);
 }
+
+/// Also far down in a paragraph that is longer than the window is high.
+#[gpui::test]
+fn a_comparison_begins_with_the_first_change(cx: &mut TestAppContext) {
+    let same = "一段很长的话，".repeat(400);
+    let compared = Comparison::of(&format!("{same}旧的结尾"), &format!("{same}新的结尾"));
+    let (e, cx) = cx.add_window_view(|_, cx| Editor::comparing(compared, PageStyle::default(), cx));
+    cx.run_until_parked();
+    e.read_with(cx, |e, _| assert_eq!(e.added.len(), 1));
+}

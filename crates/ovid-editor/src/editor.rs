@@ -274,13 +274,9 @@ impl Editor {
         let lists = [&compared.removed, &compared.added];
         let changes = lists.iter().filter_map(|list| Some(list.first()?.start));
         if let Some(first) = changes.min() {
-            // The page is held by the caret when it gets another width.
+            // The page is held by the caret, now and when it gets another width.
             this.select(first, first);
-            this.top = Top {
-                line: this.buffer.line_of(first),
-                y: -BEFORE_CHANGE,
-            };
-            this.pin_top();
+            this.caret_y = Some(BEFORE_CHANGE);
         }
         this.page.compared = compared.into();
         this.is_comparison = true;
