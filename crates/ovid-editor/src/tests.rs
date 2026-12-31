@@ -482,6 +482,21 @@ fn paragraphs_are_made_headings_and_quotes(cx: &mut TestAppContext) {
     assert_eq!(state(&e, cx), "---\ntitle|: x\n---\n\n文");
 }
 
+/// Shift and the arrows go there, with nothing of the next paragraph selected.
+#[gpui::test]
+fn a_selection_up_to_a_paragraph_is_not_in_it(cx: &mut TestAppContext) {
+    for next in ["第二段", "```\ncode\n```"] {
+        let (e, cx) = open(&format!("|第一段\n\n{next}"), cx);
+        cx.simulate_keystrokes("shift-cmd-right shift-right");
+        assert_eq!(state(&e, cx), format!("|第一段\n\n|{next}"));
+        assert_eq!(e.read_with(cx, |e, _| e.paragraphs()), 0..=1);
+        cx.dispatch_action(Quote);
+        assert_eq!(state(&e, cx), format!("|> 第一段\n\n|{next}"));
+        cx.dispatch_action(Quote);
+        assert_eq!(state(&e, cx), format!("|第一段\n\n|{next}"));
+    }
+}
+
 #[gpui::test]
 fn words_are_linked_in_one_step(cx: &mut TestAppContext) {
     let (e, cx) = open("看这|里。", cx);

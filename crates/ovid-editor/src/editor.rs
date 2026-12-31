@@ -359,15 +359,25 @@ impl Editor {
         }
     }
 
-    /// The lines of the paragraph that the caret is in, or of all those with
-    /// something selected in them.
-    pub(crate) fn paragraphs(&self) -> RangeInclusive<usize> {
+    /// The line that the caret is in, or those with something selected in them.
+    /// One that the selection only gets to the start of isn't one of them.
+    fn selected_lines(&self) -> RangeInclusive<usize> {
         let selection = self.selection();
-        let line = |offset| self.buffer.line_of(offset);
-        let (first, last) = (line(selection.start), line(selection.end));
-        let blocks = self.page.whole_blocks(&self.buffer, &(first..=last));
+        let first = self.buffer.line_of(selection.start);
+        let last = self.buffer.line_of(selection.end);
+        match last > first && selection.end == self.buffer.line_start(last) {
+            true => first..=last - 1,
+            false => first..=last,
+        }
+    }
+
+    /// The lines of all paragraphs that these are in.
+    pub(crate) fn paragraphs(&self) -> RangeInclusive<usize> {
+        let lines = self.selected_lines();
+        let blocks = self.page.whole_blocks(&self.buffer, &lines);
         // A block has the line break at its end, too.
-        line(blocks.start)..=last.max(line(blocks.end.saturating_sub(1)))
+        let last = self.buffer.line_of(blocks.end.saturating_sub(1));
+        self.buffer.line_of(blocks.start)..=last.max(*lines.end())
     }
 
     // Changing the text.
@@ -725,9 +735,10 @@ impl Editor {
     }
 
     fn format(&mut self, command: Command, cx: &mut Context<Self>) {
-        let sel = self.selection();
-        let lines = self.buffer.line_of(sel.start)..=self.buffer.line_of(sel.end);
-        let range = self.page.whole_blocks(&self.buffer, &lines);
+        let lines = self.selected_lines();
+        let blocks = self.page.whole_blocks(&self.buffer, &lines);
+        // The selection may end at the start of the line after.
+        let range = blocks.start..blocks.end.max(self.selection().end);
         // Marks inside code would be part of the code. A quote is around it.
         let literal = match command {
             Command::Blockquote => vec![],
