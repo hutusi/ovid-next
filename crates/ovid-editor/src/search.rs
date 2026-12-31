@@ -4,10 +4,11 @@
 //! address of a link or a picture isn't found. Where one is there to be read, as in
 //! `<https://a.org>`, it is found, but never replaced.
 
+use crate::compare::touching;
 use crate::editor::{Editor, is_control};
 use crate::page::Page;
 use gpui::Context;
-use ovid_markdown::addresses::addresses;
+use ovid_markdown::words::not_words;
 use ovid_text::{Buffer, TextChange};
 use regex::{Regex, RegexBuilder};
 use std::ops::Range;
@@ -95,16 +96,12 @@ impl Search {
         }
     }
 
-    /// Those of the places found that can be replaced: there is no mark in them, and
-    /// they aren't part of an address. All of the piece is asked, because the name of
-    /// one can be far from where it is given. Each place is compared with each address,
-    /// which takes long only if there are thousands: 102 is the most in a real piece.
+    /// Those of the places found that can be replaced: there is no mark in them, and all
+    /// of them is words. The whole piece is asked, because the name of an address can be
+    /// far from where it is given.
     fn replaceable(&self, buffer: &Buffer) -> Vec<Range<usize>> {
-        let addresses = addresses(&buffer.text());
-        let is_word = |found: &Range<usize>| {
-            let mut addresses = addresses.iter();
-            !addresses.any(|at| at.start < found.end && found.start < at.end)
-        };
+        let not_words = not_words(&buffer.text());
+        let is_word = |found: &Range<usize>| touching(&not_words, found).is_empty();
         let whole = self.found.iter().filter(|found| found.is_whole);
         let whole = whole.map(|found| found.range.clone());
         whole.filter(is_word).collect()

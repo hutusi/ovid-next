@@ -95,11 +95,11 @@ Nothing can be written there, because that text is no piece.
 While words are looked for (`Editor::look_for`), the whole piece is searched after
 each change of the text: 100,000 字 take about 10 ms. Markdown's marks are left out,
 whether the page shows them or not. Words with a mark in the middle, as where
-something bold ends, are found, but not replaced. Nor are those that say where
-something leads, such as `<https://a.org>`, or the name in `[words][name]`. Which these
-are, `ovid_markdown::addresses` asks the parser for the whole piece, once words are to
-be replaced. Which of the places found the writer is at is no more than what is
-selected.
+something bold ends, are found, but not replaced. Nor is anything that the parser
+doesn't take for text (`ovid_markdown::words`): addresses and their names, the number of
+a list, the line below the head of a table, front matter. So a replacement can't change
+how a piece is built. The parser is asked for the whole piece, once words are to be
+replaced. Which of the places found the writer is at is no more than what is selected.
 
 Lines that are not on screen are not laid out. The scroll position is a line and
 a distance from its top, so an edit further up doesn't move what is being read.

@@ -158,6 +158,8 @@ than it is worth. Don't add any without a case from real use; a comment will do.
   one quote when the paragraph is quoted. Quote again takes the marks off both.
 - With `[Go]: address` in the piece, putting "Go" in place of "Rust" makes a link of
   `[Rust]`, if it was only text in brackets, even within the words of another link.
+- For a replacement, a web address with nothing around it ends at brackets within
+  brackets, and at a dash like `–`. What comes after that counts as words.
 - In the smallest window, with the largest text, a heading's words that were found and
   go on in the next row can be cut off at the bottom.
 - ⌘K on `[words]`, with `[words]: address` somewhere else in the piece, makes a link
