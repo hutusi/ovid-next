@@ -162,7 +162,9 @@ than it is worth. Don't add any without a case from real use; a comment will do.
 - For a replacement, a web address with nothing around it ends at brackets within
   brackets, and at a dash like `–`. What comes after that counts as words.
 - In the smallest window, with the largest text, a heading's words that were found and
-  go on in the next row can be cut off at the bottom.
+  go on in the next row can be cut off at the bottom. With a long message there as well,
+  what was found can be behind the panel.
+- Words that are selected with a tab between them are looked for without it.
 - ⌘K on `[words]`, with `[words]: address` somewhere else in the piece, makes a link
   of it as if it were only text in brackets. A command sees no more than the paragraph.
 - "Use the other" takes the file as it is then, even if it has changed again

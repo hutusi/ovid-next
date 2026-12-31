@@ -21,11 +21,12 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
   be in any order. Choosing a line selects the words on its page. If nothing has
   them, a new piece can begin with them.
 - **Find and replace in a piece**, with ⌘F: every place the words are is lit, and
-  Enter or ⌘G goes to the next, with ⇧ to the one before. If words are selected, it
-  begins with those. "Replace" puts other words there one by one, and "All" everywhere
-  at once, which a single ⌘Z takes back. Capital letters are the same as small ones.
-  Only words are replaced: addresses, the numbers of lists and the fields at the top of
-  a post stay as they are. So do words of which only a part is bold.
+  Enter or ⌘G goes to the next, with ⇧ to the one before. It begins with the words
+  that are selected, if they are on one line. "Replace" puts other words there one by
+  one, and "All" everywhere at once, which a single ⌘Z takes back. Capital letters are
+  the same as small ones. Only words are replaced: addresses, the numbers of lists and
+  the fields at the top of a post stay as they are. So do words of which only a part is
+  bold.
 - **New pieces need no name**: ⌘N gives an empty page. Its file is named after
   the first line as soon as there are words, and the name follows that line until
   the piece is closed. Files that were there before keep their names.
