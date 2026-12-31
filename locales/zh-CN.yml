@@ -17,6 +17,7 @@ menu:
   find: 查找或执行…
   view: 显示
   shelves: 文件夹和标签
+  focus: 专注
   match_mac: 跟随系统
   light: 浅色
   dark: 深色
@@ -28,6 +29,8 @@ page:
   untitled: 未命名
   words: "%{n} 词"
   characters: "%{n} 字"
+  dim: 淡化其他段落
+  leave_focus: 退出专注
 library:
   everything: 全部
   folders: 文件夹
@@ -36,6 +39,7 @@ library:
   day: "%-m月%-d日"
   day_of_year: "%Y年%-m月%-d日"
 pieces:
+  focus: 专注写这篇
   move: 移到文件夹
   rename: 重新命名
   finder: 在访达中显示

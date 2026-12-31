@@ -3,6 +3,7 @@
 
 mod any_order;
 mod find;
+mod focus;
 mod library;
 mod many_pieces;
 mod moving;

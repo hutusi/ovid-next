@@ -42,9 +42,9 @@ const BESIDE_MAC_BUTTONS: f32 = 70.;
 /// How long changes in the folder are gathered before Ovid looks at them.
 const GATHER: Duration = Duration::from_millis(250);
 
-/// Whether the list fits beside the page.
-pub fn has_room(window: &Window) -> bool {
-    window.viewport_size().width > px(ROOM)
+/// Whether the list is beside the page: the writer wants it, and it fits.
+pub fn shows_list(window: &Window, cx: &App) -> bool {
+    !cx.global::<Settings>().focus && window.viewport_size().width > px(ROOM)
 }
 
 /// A row of the list.
@@ -412,7 +412,10 @@ impl LibraryView {
         match choice {
             Choice::Piece(path) => open(path, cx),
             Choice::Line(line) => cx.defer(move |cx| windows::open_at(&line, cx)),
-            Choice::Shelf(shelf) => self.choose(shelf, cx),
+            Choice::Shelf(shelf) => {
+                settings::change(cx, |s| s.focus = false);
+                self.choose(shelf, cx);
+            }
             Choice::Write(words) => {
                 self.show_new(window, cx);
                 let editor = self.shown.read(cx).editor().clone();
@@ -455,6 +458,13 @@ impl LibraryView {
         }
     }
 
+    fn open_row(&mut self, row: &Row, window: &mut Window, cx: &mut Context<Self>) {
+        match row {
+            Row::Open(piece) => self.show(piece.clone(), window, cx),
+            Row::File(entry) => open(entry.path.clone(), cx),
+        }
+    }
+
     // How it looks.
 
     fn row(&self, n: usize, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -482,10 +492,7 @@ impl LibraryView {
                 false if is_marked => d.bg(theme.side_pick),
                 false => d.hover(|d| d.bg(theme.hover)),
             })
-            .on_click(cx.listener(move |this, _, window, cx| match &row {
-                Row::Open(piece) => this.show(piece.clone(), window, cx),
-                Row::File(entry) => open(entry.path.clone(), cx),
-            }))
+            .on_click(cx.listener(move |this, _, window, cx| this.open_row(&row, window, cx)))
             .child(
                 div()
                     .flex()
@@ -666,17 +673,17 @@ impl Render for LibraryView {
             window.set_window_title(&name);
             self.name = name;
         }
-        let has_room = has_room(window);
+        let shows_list = shows_list(window, cx);
         let page = div().flex_1().min_w_0().h_full().child(self.shown.clone());
         theme
             .base()
             .bg(theme.window)
             .flex()
-            .when(has_room && cx.global::<Settings>().shelves, |d| {
+            .when(shows_list && cx.global::<Settings>().shelves, |d| {
                 d.child(self.shelves.column(theme, cx))
             })
-            .when(has_room, |d| d.child(self.pieces(theme, cx)))
-            .child(match has_room {
+            .when(shows_list, |d| d.child(self.pieces(theme, cx)))
+            .child(match shows_list {
                 true => div()
                     .flex_1()
                     .min_w_0()

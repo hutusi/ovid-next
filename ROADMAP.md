@@ -9,9 +9,9 @@ Ovid opens on a folder, with a list of its pieces beside the page, and its
 folders and tags beside that. ⌘P finds anything in it. What isn't saved survives
 a crash. Still to come:
 
-- The rest of a piece's menu: a tag, a copy, and Focus and earlier versions once
-  they are there
-- Focus, with everything but the current paragraph dimmed
+- The rest of a piece's menu: a tag, a copy, and earlier versions once they are
+  there
+- Buttons at selected words: bold, italic, a link, a heading, a quote
 - Find and replace, an insert menu, information about a piece
 - Earlier versions
 - Images, shown and pasted. They go along when a piece moves to another folder.

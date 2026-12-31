@@ -30,6 +30,10 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
   piece finds from its own folder have to be put right by hand.
 - **Move a piece to the Trash**, in the same menus. It is the Mac's own Trash, and
   Undo takes the piece out again for ten seconds.
+- **Focus**, with ⌃⌘Z, the button above the page or a right click in the list: only
+  the page is left, and every paragraph but the one you are in is dimmed. A list, a
+  quote or a piece of code counts as one paragraph. A switch turns the dimming off.
+  Focus is for every window, and Ovid opens in it again if you left it on.
 - **Files from anywhere else** open in a window of their own. A file that is
   opened and saved without a change keeps every byte.
 - **Writing in Chinese**: input methods work in the page, no comma or closing

@@ -17,6 +17,7 @@ menu:
   find: Find or Do Anything…
   view: View
   shelves: Folders and Tags
+  focus: Focus
   match_mac: Match the Mac
   light: Light
   dark: Dark
@@ -28,6 +29,8 @@ page:
   untitled: Untitled
   words: "%{n} words"
   characters: "%{n} 字"
+  dim: Dim other paragraphs
+  leave_focus: Leave focus
 library:
   everything: Everything
   folders: Folders
@@ -36,6 +39,7 @@ library:
   day: "%b %-d"
   day_of_year: "%b %-d, %Y"
 pieces:
+  focus: Open in Focus
   move: Move to a folder
   rename: Rename
   finder: Show in Finder

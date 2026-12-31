@@ -5,7 +5,7 @@ use super::*;
 use gpui::{Action as _, Modifiers, MouseButton};
 use ovid_app::library::LibraryView;
 use ovid_app::trash::Trash;
-use ovid_app::{MoveToFolder, MoveToTrash, Rename, bind_keys, windows};
+use ovid_app::{MoveToFolder, MoveToTrash, Rename, bind_keys, settings, windows};
 use ovid_library::shelf::Shelf;
 
 /// Hidden, and so not in the library.
@@ -17,6 +17,7 @@ pub fn start<'a>(
 ) -> (Entity<LibraryView>, &'a mut VisualTestContext) {
     cx.update(gpui_kit::init);
     cx.update(bind_keys);
+    cx.update(settings::handle_changes);
     cx.update(windows::handle_commands);
     let trash = Trash::Folder(folder.path().join(TRASH));
     cx.update(|cx| cx.set_global(trash));
@@ -24,7 +25,7 @@ pub fn start<'a>(
 }
 
 /// Choose something in the menu of a row.
-fn in_menu(row: &'static str, item: &'static str, cx: &mut VisualTestContext) {
+pub fn in_menu(row: &'static str, item: &'static str, cx: &mut VisualTestContext) {
     cx.run_until_parked();
     let at = cx.debug_bounds(row).unwrap().center();
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());

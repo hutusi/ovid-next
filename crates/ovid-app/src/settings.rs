@@ -9,7 +9,15 @@ use tempfile::NamedTempFile;
 
 gpui::actions!(
     ovid,
-    [MatchMac, Light, Dark, Bigger, Smaller, FoldersAndTags]
+    [
+        MatchMac,
+        Light,
+        Dark,
+        Bigger,
+        Smaller,
+        FoldersAndTags,
+        Focus
+    ]
 );
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -21,6 +29,10 @@ pub struct Settings {
     pub last: Option<PathBuf>,
     /// Whether the folders and tags are beside the list.
     pub shelves: bool,
+    /// Whether there is only the page, without the list.
+    pub focus: bool,
+    /// Whether the paragraphs that the writer isn't in are faint then.
+    pub dim: bool,
     pub appearance: Appearance,
     pub text_size: f32,
     /// Where they are kept. Without it, only until Ovid ends.
@@ -34,6 +46,8 @@ impl Default for Settings {
             folder: None,
             last: None,
             shelves: false,
+            focus: false,
+            dim: true,
             appearance: Appearance::default(),
             text_size: 18.0,
             file: None,
@@ -90,7 +104,14 @@ pub fn handle_changes(cx: &mut App) {
     cx.on_action(|_: &Dark, cx| change(cx, |s| s.appearance = Appearance::Dark));
     cx.on_action(|_: &Bigger, cx| change(cx, |s| s.resize_text(1.0)));
     cx.on_action(|_: &Smaller, cx| change(cx, |s| s.resize_text(-1.0)));
-    cx.on_action(|_: &FoldersAndTags, cx| change(cx, |s| s.shelves = !s.shelves));
+    cx.on_action(|_: &FoldersAndTags, cx| {
+        change(cx, |s| {
+            // They are beside the list, which Focus has put away.
+            s.shelves = s.focus || !s.shelves;
+            s.focus = false;
+        });
+    });
+    cx.on_action(|_: &Focus, cx| change(cx, |s| s.focus = !s.focus));
 }
 
 #[cfg(test)]

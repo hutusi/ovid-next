@@ -53,6 +53,17 @@ fn main() -> anyhow::Result<()> {
     if pictures.wants("selected") {
         pictures.selected()?;
     }
+    for (name, dim, appearance, language, wide) in [
+        ("focus", true, Light, "en", 1280.),
+        ("focus-dark", true, Dark, "zh-CN", 1280.),
+        ("focus-lit", false, Light, "en", 1280.),
+        ("focus-narrow", true, Light, "en", 460.),
+    ] {
+        if !pictures.wants(name) {
+            continue;
+        }
+        pictures.focus(name, dim, appearance, language, wide)?;
+    }
     let tag = Shelf::Tag("写作".into());
     for (name, appearance, language, wide, shelf) in [
         ("library", Light, "en", 1280., Some(Shelf::Everything)),
@@ -234,6 +245,28 @@ impl Pictures {
             }
         })?;
         self.save("selected", window, &mut cx)
+    }
+
+    fn focus(
+        &self,
+        name: &str,
+        dim: bool,
+        appearance: Appearance,
+        language: &str,
+        wide: f32,
+    ) -> anyhow::Result<()> {
+        let mut cx = Self::start(appearance, language);
+        cx.update(|cx| settings::change(cx, |s| (s.focus, s.dim) = (true, dim)));
+        let window = self.open_library(&self.library, wide, &mut cx)?;
+        window.update(&mut cx, |view, _, cx| {
+            let editor = view.shown().read(cx).editor().clone();
+            editor.update(cx, |e, cx| {
+                let words = "先写下来";
+                let at = e.text().find(words).unwrap_or_default();
+                e.select_range(at..at + words.len(), cx);
+            });
+        })?;
+        self.save(name, window.into(), &mut cx)
     }
 
     fn library(

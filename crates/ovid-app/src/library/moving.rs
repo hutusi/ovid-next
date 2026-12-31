@@ -1,10 +1,10 @@
 //! What the writer does with the file of a piece: giving it another name, moving it
 //! to another folder, or to the Trash. All of it can be taken back.
 
-use super::{LIST, LibraryView, Row, has_room};
+use super::{LIST, LibraryView, Row, shows_list};
 use crate::ask::{About, Answer, Ask};
 use crate::piece::PieceView;
-use crate::settings::Settings;
+use crate::settings::{self, Settings};
 use crate::shelves;
 use crate::theme::Theme;
 use crate::trash::Trash;
@@ -81,6 +81,10 @@ impl LibraryView {
             })
         };
         menu.min_w(px(236.))
+            .item(item("focus", |view, row, _, window, cx| {
+                settings::change(cx, |s| s.focus = true);
+                view.open_row(row, window, cx);
+            }))
             .item(item("move", Self::ask_folder))
             .separator()
             .item(item("rename", Self::ask_name))
@@ -113,7 +117,7 @@ impl LibraryView {
     }
 
     fn top_of_page(&self, window: &Window, cx: &Context<Self>) -> Point<Pixels> {
-        let left = match (has_room(window), cx.global::<Settings>().shelves) {
+        let left = match (shows_list(window, cx), cx.global::<Settings>().shelves) {
             (false, _) => 0.,
             (true, false) => LIST,
             (true, true) => shelves::WIDTH + LIST,

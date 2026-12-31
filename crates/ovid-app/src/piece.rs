@@ -1,15 +1,15 @@
 //! One piece: its page, and getting it into its file.
 
 use crate::library;
-use crate::settings::Settings;
+use crate::settings::{self, Settings};
 use crate::theme::{CORNER, MAC_BUTTONS, Theme, title_bar};
 use futures::FutureExt as _;
 use futures::future::Shared;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, Window, div, px,
+    IntoElement, MouseButton, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px,
 };
 use ovid_editor::{Editor, EditorEvent, PageStyle};
 use ovid_library::file::{self, Expected, SaveError, Version};
@@ -579,13 +579,70 @@ impl PieceView {
     // How it looks.
 
     fn restyle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = cx.global::<Settings>();
         let style = PageStyle {
             colors: Theme::of(window, cx).page,
-            text_size: cx.global::<Settings>().text_size,
+            text_size: settings.text_size,
+            dims_others: settings.focus && settings.dim,
             ..PageStyle::default()
         };
         self.editor.update(cx, |e, cx| e.set_style(style, cx));
         cx.notify();
+    }
+
+    fn header(&self, beside_list: bool, theme: Theme, cx: &Context<Self>) -> impl IntoElement {
+        // In the library the list says which piece this is.
+        let title = self.home.is_none().then(|| self.title());
+        let button = |name: &'static str| {
+            div()
+                .id(name)
+                .debug_selector(|| name.into())
+                .flex_none()
+                .px(px(10.))
+                .py(px(5.))
+                .rounded(px(7.))
+                .hover(|d| d.bg(theme.pick))
+                // This part of the title bar doesn't move the window.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        };
+        let Settings { focus, dim, .. } = *cx.global::<Settings>();
+        let track = div()
+            .w(px(26.))
+            .h(px(16.))
+            .p(px(2.))
+            .rounded_full()
+            .flex()
+            .when(dim, |d| d.justify_end())
+            .bg(if dim { theme.link } else { theme.faint })
+            .child(div().size(px(12.)).rounded_full().bg(theme.sheet));
+        let dims = button("dim")
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(track)
+            .child(t!("page.dim").into_owned())
+            .on_click(|_, _, cx| settings::change(cx, |s| s.dim = !s.dim));
+        let says = if focus {
+            t!("page.leave_focus")
+        } else {
+            t!("menu.focus")
+        };
+        title_bar()
+            .pl(if beside_list {
+                px(20.)
+            } else {
+                px(MAC_BUTTONS)
+            })
+            .pr(px(12.))
+            .gap(px(4.))
+            .text_color(theme.muted)
+            .child(div().flex_1().min_w_0().truncate().children(title))
+            .when(focus, |d| d.child(dims))
+            .child(
+                button("focus")
+                    .child(says.into_owned())
+                    .on_click(|_, _, cx| settings::change(cx, |s| s.focus = !s.focus)),
+            )
     }
 
     fn footer(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -683,23 +740,14 @@ fn length(text: &str) -> Count {
 impl Render for PieceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
-        // In the library the list says which piece this is.
-        let title = self.home.is_none().then(|| self.title());
-        let beside_list = self.home.is_some() && library::has_room(window);
-        let left = if beside_list { 20. } else { MAC_BUTTONS };
+        let beside_list = self.home.is_some() && library::shows_list(window, cx);
         theme
             .base()
             .when(beside_list, |d| d.rounded(CORNER))
             .flex()
             .flex_col()
             .on_action(cx.listener(Self::on_save))
-            .child(
-                title_bar()
-                    .pl(px(left))
-                    .pr(px(12.))
-                    .text_color(theme.muted)
-                    .children(title),
-            )
+            .child(self.header(beside_list, theme, cx))
             .child(div().flex_1().min_h_0().child(self.editor.clone()))
             .child(self.footer(theme, cx))
     }
