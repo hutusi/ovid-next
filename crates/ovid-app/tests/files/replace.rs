@@ -131,6 +131,39 @@ fn undo_in_a_field_is_about_what_was_typed_there(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn undo_in_the_panel_is_only_for_what_was_replaced_last(cx: &mut TestAppContext) {
+    let (_folder, path) = piece("写作");
+    let (view, cx) = open_piece(&path, cx);
+    write_at(&view, 0, "先", cx);
+    cx.simulate_keystrokes("cmd-f");
+    cx.simulate_input("写");
+    let [words, _] = fields(&view, cx);
+    let to_page = |cx: &mut VisualTestContext| {
+        let focus = view.read_with(cx, |v, cx| v.editor().focus_handle(cx));
+        cx.update(|window, cx| window.focus(&focus, cx));
+    };
+    let to_panel = |cx: &mut VisualTestContext| {
+        words.update_in(cx, |f, window, cx| f.focus(window, cx));
+    };
+    // It was taken back on the page already.
+    press("replace_all", cx);
+    to_page(cx);
+    cx.simulate_keystrokes("cmd-z");
+    to_panel(cx);
+    cx.simulate_keystrokes("cmd-z");
+    assert_eq!(page(&view, cx), "先写作");
+    // Or something else was written after it.
+    words.update_in(cx, |f, window, cx| f.set_value("写", window, cx));
+    press("replace_all", cx);
+    to_page(cx);
+    commit(&view, "后", cx);
+    let now = page(&view, cx);
+    to_panel(cx);
+    cx.simulate_keystrokes("cmd-z");
+    assert_eq!(page(&view, cx), now);
+}
+
+#[gpui::test]
 fn the_panel_begins_with_the_selected_words(cx: &mut TestAppContext) {
     let (_folder, path) = piece("写，再写\n\n画");
     let (view, cx) = open_piece(&path, cx);

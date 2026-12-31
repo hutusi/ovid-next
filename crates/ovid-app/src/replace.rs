@@ -25,8 +25,9 @@ pub struct Replace {
     with: Entity<InputState>,
     /// What is looked for.
     typed: SharedString,
-    /// Words were replaced after the last typing here, so that is what Undo is for.
-    replaced: bool,
+    /// The page's revision when words were replaced, if nothing was typed here since.
+    /// While the page is still at that, it is what Undo is for.
+    replaced: Option<u64>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -47,7 +48,7 @@ impl Replace {
             }),
             cx.subscribe(&with, |this, _, event, _| {
                 if let InputEvent::Change = event {
-                    this.replaced = false;
+                    this.replaced = None;
                 }
             }),
         ];
@@ -64,7 +65,7 @@ impl Replace {
             words,
             with,
             typed: SharedString::default(),
-            replaced: false,
+            replaced: None,
             _subscriptions: subscriptions,
         }
     }
@@ -100,7 +101,7 @@ impl Replace {
             return;
         }
         self.typed = field.value();
-        self.replaced = false;
+        self.replaced = None;
         // A click on the page ends the word too, and the caret stays there.
         let is_typing = field.focus_handle(cx).is_focused(window);
         self.editor.update(cx, |e, cx| {
@@ -120,17 +121,22 @@ impl Replace {
     }
 
     fn replace(&mut self, cx: &mut Context<Self>) {
-        let with = self.with.read(cx).value();
-        let replaced = self.editor.update(cx, |e, cx| e.replace_found(&with, cx));
-        self.replaced |= replaced;
+        self.replace_with(Editor::replace_found, cx);
     }
 
     fn replace_all(&mut self, cx: &mut Context<Self>) {
+        self.replace_with(Editor::replace_all_found, cx);
+    }
+
+    fn replace_with(
+        &mut self,
+        replace: fn(&mut Editor, &str, &mut Context<Editor>) -> bool,
+        cx: &mut Context<Self>,
+    ) {
         let with = self.with.read(cx).value();
-        let replaced = self
-            .editor
-            .update(cx, |e, cx| e.replace_all_found(&with, cx));
-        self.replaced |= replaced;
+        if self.editor.update(cx, |e, cx| replace(e, &with, cx)) {
+            self.replaced = Some(self.editor.read(cx).revision());
+        }
     }
 
     fn enter(&mut self, enter: &Enter, window: &mut Window, cx: &mut Context<Self>) {
@@ -155,9 +161,9 @@ impl Replace {
     /// Take back what was replaced, on the page. Otherwise it is about what was
     /// typed here.
     fn undo<A: Action>(&mut self, _: &A, window: &mut Window, cx: &mut Context<Self>) {
-        if self.replaced && !self.is_composing(cx) {
+        let replaced = self.replaced == Some(self.editor.read(cx).revision());
+        if replaced && !self.is_composing(cx) {
             cx.stop_propagation();
-            self.replaced = false;
             window.focus(&self.editor.focus_handle(cx), cx);
             window.dispatch_action(Box::new(actions::Undo), cx);
         }

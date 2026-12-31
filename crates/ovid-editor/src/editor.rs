@@ -332,6 +332,11 @@ impl Editor {
         self.marked.is_some()
     }
 
+    /// Another number after every change of the text, undo included.
+    pub fn revision(&self) -> u64 {
+        self.buffer.revision()
+    }
+
     /// The text to put in the file, and which state of the page it is. What
     /// the file holds isn't known from here on, and the page is unsaved.
     pub fn begin_save(&mut self) -> (Snapshot, State) {
