@@ -18,8 +18,9 @@ static ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
-/// A tag, in a block of HTML.
-static TAG: LazyLock<Regex> = LazyLock::new(|| regex(r#"<(?:"[^"]*"|'[^']*'|[^<>"'])+>"#));
+/// A comment or a tag, in a block of HTML.
+static TAG: LazyLock<Regex> =
+    LazyLock::new(|| regex(r#"<!--(?s:.*?)-->|<(?:"[^"]*"|'[^']*'|[^<>"'])+>"#));
 
 #[allow(clippy::expect_used)]
 fn regex(pattern: &str) -> Regex {
@@ -162,6 +163,15 @@ mod tests {
         ] {
             assert_eq!(replaced(text, "写", "画"), left);
         }
+        // Nor is a comment, whatever is in it.
+        for text in [
+            "<!-- it's 写 -->",
+            "<!-- 1 > 0\n\n写 -->\n",
+            "a <!-- it's > 写 -->",
+        ] {
+            assert_eq!(replaced(text, "写", "画"), text);
+            assert_eq!(replaced(text, "--", "—"), text);
+        }
         // Nor are signs that say how it is built.
         let text = "---\na: \"b, c\"\n---\n1. a: \"b, c\" - 1.\n\n[^1]: x\n\n|a|\n|:-|\n|-|\n\n- [x] x &amp; $9\n\n$x$ $$x$$";
         for (from, with, left) in [
@@ -221,6 +231,7 @@ mod tests {
                 "[", "]", "[x] ", "[x][x]", "![x][]", "](x-1.md \"x\")", "\n[x]: x.md \"x\"\n",
                 "[^1]", "\n[^1]: ", "[!NOTE]", "[[x]]", "<x-1.org:1>", "<https://a.org/x>",
                 "https://a.org/x-1:1,x ", "<b x=\"1: x\">", "\n<div x='1, x'>x</div>\n",
+                "\n<!-- x's: 1 -> \"x\" -->\n",
             ]), 0..20),
             (from, with) in prop::sample::select(vec![
                 ("写", "画"), ("x", "y"), ("1", "一"), (":", "："), (",", "，"), (".", "。"),
