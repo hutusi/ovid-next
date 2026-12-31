@@ -5,7 +5,7 @@ use crate::library::day;
 use crate::settings::{Bigger, Dark, Focus, FoldersAndTags, Light, Smaller};
 use crate::shelves;
 use crate::theme::Theme;
-use crate::{MoveToFolder, New, Open, Rename};
+use crate::{EarlierVersions, MoveToFolder, New, Open, Rename};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AppContext as _, BoxShadow, Context, Div, Entity, EventEmitter, FontWeight,
@@ -276,6 +276,7 @@ fn commands() -> Vec<(String, Rc<dyn Action>)> {
         (t!("menu.open").into(), Rc::new(Open)),
         (t!("menu.rename").into(), Rc::new(Rename)),
         (t!("menu.move").into(), Rc::new(MoveToFolder)),
+        (t!("menu.versions").into(), Rc::new(EarlierVersions)),
         (t!("menu.focus").into(), Rc::new(Focus)),
         (t!("menu.shelves").into(), Rc::new(FoldersAndTags)),
         (t!("find.light").into(), Rc::new(Light)),

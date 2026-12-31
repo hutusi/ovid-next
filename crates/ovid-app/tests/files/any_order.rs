@@ -1,5 +1,6 @@
 //! Things done in any order, with saves left halfway.
 
+use super::versions::said;
 use super::*;
 use ovid_library::file::{Expected, Version};
 use proptest::prelude::*;
@@ -39,6 +40,8 @@ enum Step {
     Choose(Option<usize>),
     /// Press one of the answers there are, if any.
     Press(usize),
+    /// Go back to one of the latest versions.
+    GoBack(&'static str),
     Close,
     /// Ovid ends, told to or not, and is started again.
     End {
@@ -74,6 +77,7 @@ fn step() -> impl Strategy<Value = Step> {
         2 => Just(Step::CatchUp),
         3 => prop::option::weighted(0.8, 0usize..2).prop_map(Step::Choose),
         3 => (0usize..3).prop_map(Step::Press),
+        2 => prop::sample::select(vec!["version 1", "version 2"]).prop_map(Step::GoBack),
         1 => Just(Step::Close),
         2 => any::<bool>().prop_map(|told| Step::End { told }),
     ]
@@ -115,6 +119,7 @@ struct Model {
     now: Vec<Option<String>>,
     /// What the writer has agreed to replace.
     agreed: Vec<Expected>,
+    versions: Versions,
     /// The page whenever a word was accepted. Only then may the characters
     /// of that word be in the text.
     accepted: String,
@@ -173,6 +178,9 @@ impl Model {
             "write_again" => self.agreed.push(Expected::Nothing),
             _ => {}
         }
+        // A word that isn't finished is no text yet.
+        let text = |v: &PieceView, cx: &gpui::App| v.editor().read(cx).snapshot().text();
+        let page = self.view.read_with(&self.cx, text);
         press(answer, &mut self.cx);
         let taken = |v: &PieceView| (!v.has_trouble()).then(|| v.path().map(Path::to_owned));
         if answer == "use_other"
@@ -180,7 +188,32 @@ impl Model {
         {
             let n = self.paths.iter().position(|p| *p == path).unwrap();
             self.known[n] = self.now[n].clone();
+            assert!(
+                said(&self.versions, &path).contains(&page),
+                "{page:?} is gone"
+            );
         }
+    }
+
+    fn go_back(&mut self, version: &'static str) {
+        self.view.update_in(&mut self.cx, |v, window, cx| {
+            // The command waits for the end of a word.
+            if !v.editor().read(cx).is_composing() {
+                v.show_versions(window, cx);
+            }
+        });
+        self.cx.run_until_parked();
+        if self.cx.debug_bounds(version).is_none() {
+            self.view.update_in(&mut self.cx, PieceView::leave_versions);
+            return;
+        }
+        let before = page(&self.view, &mut self.cx);
+        press(version, &mut self.cx);
+        press("go_back", &mut self.cx);
+        let path = self
+            .view
+            .read_with(&self.cx, |v, _| v.path().unwrap().to_owned());
+        assert!(said(&self.versions, &path).contains(&before));
     }
 
     fn catch_up(&mut self) {
@@ -274,6 +307,12 @@ impl Model {
                 "{before:?} was replaced by {now:?}, and nobody asked"
             );
             prop_assert!(now.is_some(), "a file was removed: {before:?}");
+            if *before != self.known[n]
+                && let Some(text) = before
+            {
+                let kept = said(&self.versions, &self.paths[n]);
+                prop_assert!(kept.contains(text), "{text:?} isn't in {kept:?}");
+            }
             self.known[n] = now.clone();
         }
         let (clean, text, path) = self.view.read_with(&self.cx, |v, cx| {
@@ -337,8 +376,9 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
         let asked = [Step::Type("写"), Step::Write(0), Step::Pass(1100)];
         steps.splice(..0, asked);
     }
-    let journals = TempDir::new().unwrap();
+    let (journals, kept) = (TempDir::new().unwrap(), TempDir::new().unwrap());
     let mut single = TestAppContext::single();
+    let versions = keep_versions(kept.path(), &mut single);
     let first = !matches!(start, Start::Untitled | Start::InLibrary);
     let first = first.then_some(paths[0].as_path());
     let home = (start == Start::InLibrary).then(|| folder.path().to_owned());
@@ -356,6 +396,7 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
         known: vec![],
         now: vec![],
         agreed: vec![],
+        versions,
         accepted: String::new(),
     };
     model.look();
@@ -416,6 +457,7 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
                     model.press(answer);
                 }
             }
+            Step::GoBack(version) => model.go_back(version),
             Step::Close => closes = may_close(&model.view, &mut model.cx),
             Step::End { told } => model = model.end(told)?,
         }

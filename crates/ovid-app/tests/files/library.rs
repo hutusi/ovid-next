@@ -14,6 +14,7 @@ pub fn start(
     file: Option<PathBuf>,
     cx: &mut TestAppContext,
 ) -> Vec<AnyWindowHandle> {
+    keep_none(cx);
     cx.update(|cx| {
         settings::change(cx, |s| s.folder = folder.map(Path::to_owned));
         windows::start(journals.to_owned(), file, cx);

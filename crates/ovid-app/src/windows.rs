@@ -5,7 +5,9 @@ use crate::piece::PieceView;
 use crate::settings::{self, Settings};
 use crate::theme::MAC_BUTTONS_AT;
 use crate::welcome::WelcomeView;
-use crate::{ChooseFolder, Find, MoveToFolder, MoveToTrash, New, Open, Quit, Rename};
+use crate::{
+    ChooseFolder, EarlierVersions, Find, MoveToFolder, MoveToTrash, New, Open, Quit, Rename,
+};
 use gpui::{
     AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Focusable as _,
     Global, PathPromptOptions, Render, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
@@ -389,9 +391,21 @@ pub fn handle_commands(cx: &mut App) {
     cx.on_action(|_: &Open, cx| command(ask_and_open, cx));
     cx.on_action(|_: &Find, cx| command(find, cx));
     cx.on_action(|_: &ChooseFolder, cx| command(choose_folder, cx));
+    cx.on_action(|_: &EarlierVersions, cx| command(show_versions, cx));
     cx.on_action(|_: &Rename, cx| command(|cx| in_front(LibraryView::rename, cx), cx));
     cx.on_action(|_: &MoveToFolder, cx| command(|cx| in_front(LibraryView::move_piece, cx), cx));
     cx.on_action(|_: &MoveToTrash, cx| command(|cx| in_front(LibraryView::trash_piece, cx), cx));
+}
+
+/// Show what the piece in front said before.
+fn show_versions(cx: &mut App) {
+    if let Some(window) = cx.active_window() {
+        let _ = window.update(cx, |view, window, cx| match Root::of(view) {
+            Root::Library(view) => view.update(cx, |view, cx| view.show_versions(window, cx)),
+            Root::Piece(view) => view.update(cx, |view, cx| view.show_versions(window, cx)),
+            Root::Welcome => {}
+        });
+    }
 }
 
 /// Do something in the library, if that is the window in front.

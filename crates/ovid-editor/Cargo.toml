@@ -11,6 +11,8 @@ gpui.workspace = true
 ovid-markdown.workspace = true
 ovid-text.workspace = true
 icu_segmenter.workspace = true
+# The same as GPUI Kit has.
+similar = { version = "2", default-features = false }
 unicode-segmentation.workspace = true
 
 [dev-dependencies]

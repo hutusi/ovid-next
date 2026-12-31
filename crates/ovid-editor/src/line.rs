@@ -30,6 +30,8 @@ impl Look {
     /// Markdown syntax, shown faint.
     pub const MARK: Look = Look(1 << 5);
     pub const TAG: Look = Look(1 << 6);
+    /// Only in the earlier one of two versions.
+    pub const REMOVED: Look = Look(1 << 7);
 
     pub fn has(self, other: Look) -> bool {
         self.0 & other.0 == other.0
@@ -607,7 +609,10 @@ fn label(text: &str, prefix: &Prefix, spec: &LineSpec, setter: &Setter, scale: f
         setter.size
     };
     let color = setter.colors.faint;
-    let shaped = setter.plain(&drawn, size, color);
+    let is_removed =
+        |(r, look): &(Range<usize>, Look)| look.has(Look::REMOVED) && r.start < prefix.len;
+    let is_removed = spec.looks.iter().any(is_removed);
+    let shaped = setter.plain(&drawn, size, color, is_removed);
     let ends = drawn.char_indices().map(|(i, _)| i).chain([drawn.len()]);
     let marks = marker
         .char_indices()
@@ -638,6 +643,13 @@ fn label(text: &str, prefix: &Prefix, spec: &LineSpec, setter: &Setter, scale: f
         stops,
         // A title needs no mark to be known as one.
         shown: spec.kind != LineKind::Heading(1) || spec.active,
+    }
+}
+
+fn struck(color: Hsla) -> StrikethroughStyle {
+    StrikethroughStyle {
+        thickness: px(1.0),
+        color: Some(color),
     }
 }
 
@@ -679,7 +691,7 @@ impl Setter<'_> {
     fn color(&self, look: Look) -> Hsla {
         let colors = &self.colors;
         match self.kind {
-            _ if look.has(Look::MARK) => colors.faint,
+            _ if look.has(Look::MARK) || look.has(Look::REMOVED) => colors.faint,
             _ if look.has(Look::LINK) || look.has(Look::TAG) => colors.link,
             LineKind::Quote => colors.muted,
             LineKind::FrontMatter | LineKind::Rule => colors.faint,
@@ -718,10 +730,8 @@ impl Setter<'_> {
                         color: Some(self.colors.faint),
                         wavy: false,
                     }),
-                    strikethrough: look.has(Look::STRIKE).then(|| StrikethroughStyle {
-                        thickness: px(1.0),
-                        color: Some(color),
-                    }),
+                    strikethrough: (look.has(Look::STRIKE) || look.has(Look::REMOVED))
+                        .then(|| struck(color)),
                 };
                 match stretches.last_mut() {
                     Some((range, s, runs)) if *s == size => {
@@ -745,7 +755,7 @@ impl Setter<'_> {
     }
 
     /// Unstyled text, for labels.
-    fn plain(&self, text: &str, size: f32, color: Hsla) -> ShapedLine {
+    fn plain(&self, text: &str, size: f32, color: Hsla, is_removed: bool) -> ShapedLine {
         let runs: Vec<TextRun> = script::runs(text)
             .into_iter()
             .map(|(r, script)| {
@@ -760,7 +770,7 @@ impl Setter<'_> {
                     color,
                     background_color: None,
                     underline: None,
-                    strikethrough: None,
+                    strikethrough: is_removed.then(|| struck(color)),
                 }
             })
             .collect();

@@ -11,10 +11,12 @@ use ovid_app::piece::PieceView;
 use ovid_app::settings;
 use ovid_app::theme::Appearance::{self, Dark, Light};
 use ovid_app::trash::Trash;
+use ovid_app::versions::Store;
 use ovid_app::welcome::WelcomeView;
 use ovid_app::{fonts, speak};
 use ovid_editor::actions;
 use ovid_library::shelf::Shelf;
+use ovid_library::versions::Versions;
 use ovid_text::journal::Journal;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -96,6 +98,16 @@ fn main() -> anyhow::Result<()> {
             continue;
         }
         pictures.find(name, words, appearance, language, wide)?;
+    }
+    for (name, appearance, language, wide) in [
+        ("versions", Light, "en", 1280.),
+        ("versions-dark", Dark, "zh-CN", 1280.),
+        ("versions-narrow", Light, "en", 560.),
+    ] {
+        if !pictures.wants(name) {
+            continue;
+        }
+        pictures.versions(name, appearance, language, wide)?;
     }
     for (name, appearance, language, wide) in [
         ("welcome", Light, "en", 1280.),
@@ -190,6 +202,7 @@ impl Pictures {
         cx.update(|cx| {
             gpui_kit::init(cx);
             fonts::load(cx);
+            cx.set_global(Store(Versions::new("/nowhere".into())));
             settings::change(cx, |s| s.appearance = appearance);
         });
         cx
@@ -354,6 +367,35 @@ impl Pictures {
                 });
             }
         })?;
+        self.save(name, window.into(), &mut cx)
+    }
+
+    /// What a piece said before, from an hour ago to last year.
+    fn versions(
+        &self,
+        name: &str,
+        appearance: Appearance,
+        language: &str,
+        wide: f32,
+    ) -> anyhow::Result<()> {
+        let mut cx = Self::start(appearance, language);
+        let kept = tempfile::tempdir()?;
+        let versions = Versions::new(kept.path().to_owned());
+        let piece = self.library.join(OURS);
+        let mut text = std::fs::read_to_string(&piece)?;
+        for (hours, now, then) in [
+            (1, "先写下来", "先把它记下来再说"),
+            (24, "## ", "### "),
+            (24 * 9, "再换回来", "再换回去"),
+            (24 * 400, "写作", "写字"),
+        ] {
+            text = text.replace(now, then);
+            let when = SystemTime::now() - Duration::from_hours(hours);
+            versions.keep(&piece, text.as_bytes(), when)?;
+        }
+        cx.update(|cx| cx.set_global(Store(versions)));
+        let window = self.open_library(&self.library, wide, &mut cx)?;
+        window.update(&mut cx, |view, window, cx| view.show_versions(window, cx))?;
         self.save(name, window.into(), &mut cx)
     }
 

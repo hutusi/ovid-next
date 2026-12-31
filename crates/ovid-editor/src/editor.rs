@@ -1,5 +1,6 @@
 //! The selection, editing, moving and scrolling.
 
+use crate::compare::Comparison;
 use crate::page::{Focus, Page};
 use crate::style::{LineKind, PageStyle};
 use crate::{element::EditorElement, words};
@@ -157,6 +158,8 @@ pub(crate) enum Unit {
 pub struct Editor {
     pub(crate) buffer: Buffer,
     pub(crate) page: Page,
+    /// It shows two versions, and nothing can be written on it.
+    pub(crate) is_comparison: bool,
     pub(crate) style: PageStyle,
     pub(crate) focus: FocusHandle,
     pub(crate) anchor: usize,
@@ -182,6 +185,8 @@ pub struct Editor {
     pub(crate) drag: Option<(Range<usize>, Unit)>,
     /// The rows of the selection that are in view, where they are drawn.
     pub(crate) selected: Vec<Bounds<Pixels>>,
+    /// The same for what was added, if it shows two versions.
+    pub(crate) added: Vec<Bounds<Pixels>>,
     pub(crate) caret_on: bool,
     pub(crate) placeholder: Option<SharedString>,
     blink: Option<Task<()>>,
@@ -191,6 +196,9 @@ pub struct Editor {
 
 /// The space above the first line.
 pub(crate) const PAD_TOP: f32 = 36.0;
+
+/// How much of what comes before the first difference is in view.
+const BEFORE_CHANGE: f32 = 160.0;
 
 impl EventEmitter<EditorEvent> for Editor {}
 
@@ -226,6 +234,7 @@ impl Editor {
     pub fn new(buffer: Buffer, style: PageStyle, cx: &mut Context<Self>) -> Self {
         Self {
             page: Page::new(&buffer),
+            is_comparison: false,
             top_start: (buffer.revision(), 0),
             buffer,
             style,
@@ -245,11 +254,33 @@ impl Editor {
             reflowed: false,
             drag: None,
             selected: vec![],
+            added: vec![],
             caret_on: true,
             placeholder: None,
             blink: None,
             typed: None,
         }
+    }
+
+    /// A page that shows what differs between two versions, from the first difference
+    /// on. It can be read and copied from, but not written on. There is no caret to be
+    /// seen, so the up and down keys are left to what it is a part of.
+    pub fn comparing(compared: Comparison, style: PageStyle, cx: &mut Context<Self>) -> Self {
+        let (buffer, compared) = match Buffer::open(compared.text.as_bytes()) {
+            Ok(buffer) => (buffer, compared),
+            Err(_) => (Buffer::new(), Comparison::default()),
+        };
+        let mut this = Self::new(buffer, style, cx);
+        let lists = [&compared.removed, &compared.added];
+        let changes = lists.iter().filter_map(|list| Some(list.first()?.start));
+        if let Some(first) = changes.min() {
+            // The page is held by the caret, now and when it gets another width.
+            this.select(first, first);
+            this.caret_y = Some(BEFORE_CHANGE);
+        }
+        this.page.compared = compared.into();
+        this.is_comparison = true;
+        this
     }
 
     pub fn set_placeholder(&mut self, text: impl Into<SharedString>) {
@@ -362,6 +393,7 @@ impl Editor {
             caret: self.caret,
             selection: self.selection(),
             marked: self.marked.clone(),
+            is_reading: self.is_comparison,
             lit: self.style.dims_others.then(|| self.paragraphs()),
         }
     }
@@ -1170,19 +1202,12 @@ moves! {
 
 impl Render for Editor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+        let page = div()
             .size_full()
             .key_context("Editor")
             .track_focus(&self.focus)
-            .on_action(Self::command(Self::backspace, cx))
-            .on_action(Self::command(Self::delete, cx))
-            .on_action(Self::command(Self::delete_word_left, cx))
-            .on_action(Self::command(Self::delete_word_right, cx))
-            .on_action(Self::command(Self::delete_to_line_start, cx))
             .on_action(Self::command(Self::left, cx))
             .on_action(Self::command(Self::right, cx))
-            .on_action(Self::command(Self::up, cx))
-            .on_action(Self::command(Self::down, cx))
             .on_action(Self::command(Self::move_word_left, cx))
             .on_action(Self::command(Self::move_word_right, cx))
             .on_action(Self::command(Self::line_start, cx))
@@ -1202,18 +1227,28 @@ impl Render for Editor {
             .on_action(Self::command(Self::select_document_start, cx))
             .on_action(Self::command(Self::select_document_end, cx))
             .on_action(Self::command(Self::select_all, cx))
+            .on_action(Self::command(Self::copy, cx))
+            .child(EditorElement::new(cx.entity()));
+        if self.is_comparison {
+            return page;
+        }
+        page.on_action(Self::command(Self::up, cx))
+            .on_action(Self::command(Self::down, cx))
+            .on_action(Self::command(Self::backspace, cx))
+            .on_action(Self::command(Self::delete, cx))
+            .on_action(Self::command(Self::delete_word_left, cx))
+            .on_action(Self::command(Self::delete_word_right, cx))
+            .on_action(Self::command(Self::delete_to_line_start, cx))
             .on_action(Self::command(Self::newline, cx))
             .on_action(Self::command(Self::line_break, cx))
             .on_action(Self::command(Self::undo, cx))
             .on_action(Self::command(Self::redo, cx))
             .on_action(Self::command(Self::cut, cx))
-            .on_action(Self::command(Self::copy, cx))
             .on_action(Self::command(Self::paste, cx))
             .on_action(Self::command(Self::bold, cx))
             .on_action(Self::command(Self::italic, cx))
             .on_action(Self::command(Self::link, cx))
             .on_action(Self::command(Self::heading, cx))
             .on_action(Self::command(Self::quote, cx))
-            .child(EditorElement::new(cx.entity()))
     }
 }

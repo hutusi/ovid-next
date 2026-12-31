@@ -24,7 +24,7 @@ ovid-app ──┬── ovid-editor ───┬── ovid-text
 |---|---|---|
 | `ovid-text` | The buffer: exact bytes, undo, which state is saved. The journal | no |
 | `ovid-markdown` | What the text means: blocks, marks, tags, front matter, length | no |
-| `ovid-library` | The writer's folder: what is in it, finding words in it, reading, saving and moving a file, what a new one is called | no |
+| `ovid-library` | The writer's folder: what is in it, finding words in it, reading, saving and moving a file, what a new one is called, what pieces said before | no |
 | `ovid-editor` | The page: layout, caret, selection, input methods | plain `gpui` only |
 | `ovid-app` | Windows, menus, colours, fonts, when to save, what to ask | yes, with GPUI Kit |
 
@@ -43,6 +43,7 @@ things the app doesn't use yet: `alerts`, `format` and `outline`.
 | `breaks.rs` | Where a line divides into rows |
 | `script.rs` | Which font each character takes |
 | `words.rs` | Where words begin and end, in Chinese too |
+| `compare.rs` | What differs between two versions, as one text |
 | `element.rs` | Painting, and the mouse |
 
 ## Words used in the code
@@ -59,6 +60,7 @@ things the app doesn't use yet: `alerts`, `format` and `outline`.
   state.
 - **Version**: a hash of what a file held when Ovid last read or wrote it.
 - **Journal**: a file with the words of one open piece that aren't saved.
+- **Earlier version**: a file with what a piece said at some time before.
 - **Library**: the pieces in the writer's folder, and the window that shows them.
 - **Entry**: a piece as the library knows it: its text as of the last look, and
   the title, a few words and the day for the list.
@@ -83,6 +85,11 @@ only place that converts.
 4. `element.rs` paints. It also keeps where the selected rows are, for the buttons
    beside them: `format.rs` in `ovid-app` is laid out after the page, in the same
    frame.
+
+A page can also show what differs between two versions (`Editor::comparing`). It is
+the same page, on a text with both in it: `Comparison` says which parts only one of
+them has, and those are struck out or have a ground. Marks that have changed show.
+Nothing can be written there, because that text is no piece.
 
 Lines that are not on screen are not laid out. The scroll position is a line and
 a distance from its top, so an edit further up doesn't move what is being read.
@@ -126,9 +133,17 @@ folder or in the Trash, and undoing any of them are the same thing: a file goes
 from one path to another. The piece is saved first if it is open, because a save
 under way looks for the file where it was. Then `name::move_file`, which never
 replaces another file, or the Mac (`trash.rs`) moves it, and the piece is told
-where it is now. One that needs the writer is shown instead. A piece that goes to
+where it is now. Its earlier versions go along (`Versions::move_along`). One that needs the writer is shown instead. A piece that goes to
 the Trash from the page is kept for as long as Undo is there, so that its own undo
 comes back with it. `ask.rs` is the panel that asks for the name or the folder.
+
+**Earlier versions** (`versions.rs` in both): `PieceView::show_versions` puts a
+`VersionsView` in the place of the page, and the library then leaves out its list.
+It compares the version that is chosen with what the page says, in the background,
+and shows that on a page of its own. Going back is a change like any other: the page
+keeps what it says as a version, takes in the other text as one undoable step, and
+saves. Whatever needs the page, such as another piece or a question before closing,
+calls `leave_versions`.
 
 `windows.rs` decides where a file is shown: in the window it has already, or in
 the library if it is in the folder, or in a window of its own. So no file is on
@@ -153,6 +168,11 @@ new piece in the library gets its file first, named after its first line
 3. If that worked, the state from step 1 is the saved one. If the writer has
    typed since, the page stays unsaved. If they undo back to that state, it is
    saved.
+
+Before step 2 replaces the file, `Versions::before_save` keeps what is in it as an
+earlier version, unless it did so in the last ten minutes. What the writer gives up
+with an answer is always kept, by `PieceView::replace` and `use_other`
+([ADR 0010](adr/0010-earlier-versions-are-files.md)).
 
 There is only one save at a time. Closing and quitting wait for it, and then save
 what is left.
@@ -184,6 +204,7 @@ once: each holds a lock, and only one that is alone takes what it finds.
 | `ovid-app/tests/files/library.rs` | The library, and which window a file is shown in |
 | `ovid-app/tests/files/find.rs` | Find, and what each thing it finds leads to |
 | `ovid-app/tests/files/moving.rs` | Renaming, moving and trashing pieces, and taking it back |
+| `ovid-app/tests/files/versions.rs` | Earlier versions: what is kept, and where it goes |
 | `ovid-app/tests/files/any_order.rs` | All of that in random order, with saves left halfway and Ovid ending at any moment |
 | `ovid-app/tests/files/many_pieces.rs` | The same between several pieces in the library |
 

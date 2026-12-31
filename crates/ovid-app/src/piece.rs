@@ -4,24 +4,26 @@ use crate::format;
 use crate::library;
 use crate::settings::{self, Settings};
 use crate::theme::{CORNER, MAC_BUTTONS, Theme, title_bar};
+use crate::versions::{Done, Store, VersionsView, tell};
 use futures::FutureExt as _;
 use futures::future::Shared;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Render, SharedString,
+    App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, Focusable as _,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px,
 };
 use ovid_editor::{Editor, EditorEvent, PageStyle};
 use ovid_library::file::{self, Expected, SaveError, Version};
 use ovid_library::name;
+use ovid_library::versions::Versions;
 use ovid_markdown::count::{Count, count};
 use ovid_markdown::front_matter;
 use ovid_text::journal::{Journal, Unsaved};
 use ovid_text::{Buffer, State};
 use rust_i18n::t;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 gpui::actions!(ovid, [Save]);
 
@@ -94,6 +96,10 @@ pub struct PieceView {
     trouble: Option<Trouble>,
     /// Holds whatever isn't in the file.
     journal: Journal,
+    /// Hold what the file doesn't say any more.
+    versions: Versions,
+    /// They are shown instead of the page.
+    looking_back: Option<Entity<VersionsView>>,
     /// The save under way. There is never more than one.
     saving: Option<Saving>,
     save_later: Option<Task<()>>,
@@ -118,6 +124,7 @@ impl PieceView {
             None => (Buffer::new(), None, None),
         };
         cx.default_global::<Settings>();
+        let versions = cx.global::<Store>().0.clone();
         let count = length(&buffer.text());
         let editor = cx.new(|cx| {
             let mut editor = Editor::new(buffer, PageStyle::default(), cx);
@@ -140,6 +147,8 @@ impl PieceView {
             asking: false,
             trouble,
             journal,
+            versions,
+            looking_back: None,
             saving: None,
             save_later: None,
             unsaved_since: None,
@@ -162,11 +171,18 @@ impl PieceView {
                 None => Expected::Nothing,
             };
         }
+        self.put_back(&unsaved.text.bytes(), cx);
+    }
+
+    /// Have the page say what it did before. It was a page then, so it can't fail to
+    /// be one now.
+    fn put_back(&mut self, text: &[u8], cx: &mut Context<Self>) {
         self.editor.update(cx, |e, cx| {
-            // It was a page before, so it can't fail to be one now.
-            let _ = e.reload(&unsaved.text.bytes(), cx);
+            let _ = e.reload(text, cx);
             e.begin_save();
         });
+        // If it says the very same, nobody hears of a change.
+        self.keep(cx);
         self.save_soon(cx);
     }
 
@@ -366,6 +382,7 @@ impl PieceView {
         };
         let to = name::place(folder, &name, Some(path));
         if to != *path && std::fs::rename(&*path, &to).is_ok() {
+            tell(self.versions.move_along(path, &to));
             *path = to;
         }
     }
@@ -382,11 +399,14 @@ impl PieceView {
         self.unsaved_since = None;
         self.save_later = None;
         let (text, state) = self.editor.update(cx, |e, _| e.begin_save());
-        let journal = self.journal.clone();
+        let (journal, versions) = (self.journal.clone(), self.versions.clone());
         let saving = cx.background_spawn(async move {
             // It has to name the right file first, or after a crash the words
             // could go to one that they were kept out of.
             journal.finish();
+            if let Expected::Version(known) = expected {
+                tell(versions.before_save(&path, known));
+            }
             match file::save(&path, &text.bytes(), expected) {
                 Ok(version) => Ok((version, state)),
                 Err(e) => Err(Trouble::of(e, expected)),
@@ -434,8 +454,12 @@ impl PieceView {
         if saved {
             // The window closes now, and the app may end with it.
             self.journal.finish();
-        } else if self.has_nowhere_to_go() {
-            self.ask_where(window, cx);
+        } else {
+            // What Ovid asks is on the page.
+            self.leave_versions(window, cx);
+            if self.has_nowhere_to_go() {
+                self.ask_where(window, cx);
+            }
         }
         saved
     }
@@ -521,6 +545,7 @@ impl PieceView {
 
     fn replace(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         if let (Some(path), Some(there)) = (self.path(), self.asks_about()) {
+            tell(self.versions.keep_file(path, there));
             self.save_to(path.to_owned(), Expected::Version(there), window, cx);
         }
     }
@@ -537,9 +562,18 @@ impl PieceView {
         self.ask_where(window, cx);
     }
 
+    /// Keep what the page says now as an earlier version.
+    fn keep_page(&self, cx: &App) {
+        if let Some(path) = self.path() {
+            let text = self.editor.read(cx).snapshot().bytes();
+            tell(self.versions.keep(path, &text, SystemTime::now()));
+        }
+    }
+
     /// Take the file as it is now, even if it has changed again: the writer
     /// sees it at once, and their own words are one undo away.
     fn use_other(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.keep_page(cx);
         self.trouble = self.read_again(cx).err();
         self.keep(cx);
         cx.notify();
@@ -577,15 +611,49 @@ impl PieceView {
         }
     }
 
+    // Earlier versions.
+
+    /// Show what the piece said before instead of its page, if it has a file.
+    pub fn show_versions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // What this replaces is one of them.
+        self.write_now(cx);
+        let Some(path) = self.path() else {
+            return;
+        };
+        let (name, now) = (self.title(), self.editor.read(cx).text());
+        let earlier = self.versions.of(path);
+        let view = cx.new(|cx| VersionsView::new(name, now, earlier, window, cx));
+        cx.subscribe_in(&view, window, |this, _, Done(wanted), window, cx| {
+            this.leave_versions(window, cx);
+            if let Some(text) = wanted {
+                this.keep_page(cx);
+                this.put_back(text, cx);
+            }
+        })
+        .detach();
+        self.looking_back = Some(view);
+        cx.notify();
+    }
+
+    pub fn shows_versions(&self) -> bool {
+        self.looking_back.is_some()
+    }
+
+    /// Have the page again, if there is something else in its place.
+    pub fn leave_versions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.looking_back.take().is_some() {
+            window.focus(&self.editor.focus_handle(cx), cx);
+            cx.notify();
+        }
+    }
+
     // How it looks.
 
     fn restyle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = cx.global::<Settings>();
         let style = PageStyle {
-            colors: Theme::of(window, cx).page,
-            text_size: settings.text_size,
             dims_others: settings.focus && settings.dim,
-            ..PageStyle::default()
+            ..page_style(window, cx)
         };
         self.editor.update(cx, |e, cx| e.set_style(style, cx));
         cx.notify();
@@ -691,11 +759,6 @@ impl PieceView {
                 .child(div().max_w_full().child(says.into_owned()))
                 .children(answers)
         });
-        let length = if self.count.is_chinese() {
-            t!("page.characters", n = self.count.total())
-        } else {
-            t!("page.words", n = self.count.total())
-        };
         div()
             .flex_none()
             .min_h(px(34.))
@@ -707,7 +770,7 @@ impl PieceView {
             .justify_between()
             .text_color(theme.faint)
             .child(div().flex_1().min_w_0().children(trouble))
-            .child(div().flex_none().child(length.into_owned()))
+            .child(div().flex_none().child(say_length(self.count)))
     }
 }
 
@@ -733,14 +796,35 @@ fn open(path: PathBuf) -> Result<(Buffer, Place), Trouble> {
 }
 
 /// How long a piece is, without what is about it rather than in it.
-fn length(text: &str) -> Count {
+pub(crate) fn length(text: &str) -> Count {
     let body = front_matter(text).map_or(0, |f| f.range.end);
     count(text.get(body..).unwrap_or_default())
+}
+
+pub(crate) fn say_length(count: Count) -> String {
+    let n = count.total();
+    let says = match count.is_chinese() {
+        true => t!("page.characters", n = n),
+        false => t!("page.words", n = n),
+    };
+    says.into_owned()
+}
+
+/// How pages look, with what the writer has chosen.
+pub(crate) fn page_style(window: &Window, cx: &App) -> PageStyle {
+    PageStyle {
+        colors: Theme::of(window, cx).page,
+        text_size: cx.global::<Settings>().text_size,
+        ..PageStyle::default()
+    }
 }
 
 impl Render for PieceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
+        if let Some(versions) = &self.looking_back {
+            return theme.base().child(versions.clone());
+        }
         let beside_list = self.home.is_some() && library::shows_list(window, cx);
         theme
             .base()

@@ -3,10 +3,11 @@
 //! Everything here is worked out from the text on demand and kept until the
 //! text changes; laid-out lines are kept for as long as they are in use.
 
+use crate::compare::{Comparison, touching};
 use crate::line::{LaidLine, LineSpec, Look, heading_prefix, prefix};
 use crate::style::{LineKind, PageStyle};
 use gpui::WindowTextSystem;
-use ovid_markdown::decorate::{Decorations, Reveal, Style, decorate};
+use ovid_markdown::decorate::{Decorations, Mark, Reveal, Style, decorate};
 use ovid_markdown::{Block, BlockIndex, BlockKind, tags, tree};
 use ovid_text::Buffer;
 use std::collections::HashMap;
@@ -29,6 +30,8 @@ pub struct Focus {
     pub caret: usize,
     pub selection: Range<usize>,
     pub marked: Option<Range<usize>>,
+    /// The page is only read, so no syntax has to show.
+    pub is_reading: bool,
     /// The lines that aren't dimmed, if the others are.
     pub lit: Option<RangeInclusive<usize>>,
 }
@@ -36,8 +39,9 @@ pub struct Focus {
 impl Focus {
     fn touches(&self, range: &Range<usize>) -> bool {
         let s = &self.selection;
-        (range.start <= self.caret && self.caret <= range.end)
-            || (s.start < range.end && s.end > range.start)
+        !self.is_reading
+            && ((range.start <= self.caret && self.caret <= range.end)
+                || (s.start < range.end && s.end > range.start))
     }
 }
 
@@ -57,6 +61,8 @@ struct Revision {
 #[derive(Default)]
 pub struct Page {
     pub blocks: BlockIndex,
+    /// What differs, on a page that shows two versions.
+    pub compared: Rc<Comparison>,
     revision: Revision,
     /// Decorations by the text of the block, so an edit costs one block.
     decorated: HashMap<String, Rc<Decorated>>,
@@ -320,19 +326,32 @@ impl Page {
     }
 
     /// Everything `line`'s layout depends on.
-    fn spec(&mut self, buffer: &Buffer, focus: &Focus, line: usize, width: f32) -> LineSpec {
+    pub(crate) fn spec(
+        &mut self,
+        buffer: &Buffer,
+        focus: &Focus,
+        line: usize,
+        width: f32,
+    ) -> LineSpec {
         let kind = self.kind(buffer, line);
         let text = buffer.line_text(line);
         let start = buffer.line_start(line);
         let here = start..start + text.len();
         let active = focus.touches(&here);
+        let prefix = prefix(&text, kind).map_or(0, |p| p.len);
+        let compared = self.compared.clone();
+        let is_mark_changed = compared.is_changed(&match kind {
+            LineKind::Rule => here.clone(),
+            _ => start..start + prefix,
+        });
         let mut spec = LineSpec {
             kind,
             looks: vec![],
             hidden: vec![],
             marked: focus.marked.as_ref().and_then(|m| within(m, &here)),
             // Only these are drawn differently when the caret is on them.
-            active: active && matches!(kind, LineKind::Heading(1) | LineKind::Rule),
+            active: (active || is_mark_changed)
+                && matches!(kind, LineKind::Heading(1) | LineKind::Rule),
             dim: focus.lit.as_ref().is_some_and(|lit| !lit.contains(&line)),
             width: width.to_bits(),
             text,
@@ -340,20 +359,19 @@ impl Page {
         if kind == LineKind::Blank {
             return spec;
         }
-        let prefix = prefix(&spec.text, kind).map_or(0, |p| p.len);
+        let removed = touching(&compared.removed, &here).iter();
+        let removed = removed.filter_map(|r| within(r, &here));
+        spec.looks.extend(removed.map(|r| (r, Look::REMOVED)));
         if let Some((block, d)) = self.decorated(buffer, line) {
             let moved = |r: &Range<usize>| r.start - d.base + block..r.end - d.base + block;
             looks(&d.decorations, moved, &here, &mut spec.looks);
             if !matches!(kind, LineKind::FrontMatter | LineKind::Rule) {
-                marks(
-                    &d.decorations,
-                    moved,
-                    &here,
-                    prefix,
-                    active,
-                    focus,
-                    &mut spec,
-                );
+                let is_shown = |mark: &Mark| match &mark.reveal {
+                    _ if compared.is_changed(&moved(&mark.range)) => true,
+                    Reveal::Token(t) | Reveal::Block(t) => focus.touches(&moved(t)),
+                    Reveal::Line => active,
+                };
+                marks(&d.decorations, moved, &here, prefix, is_shown, &mut spec);
             }
         }
         if !kind.is_literal() {
@@ -406,8 +424,7 @@ fn marks(
     moved: impl Fn(&Range<usize>) -> Range<usize>,
     here: &Range<usize>,
     prefix: usize,
-    active: bool,
-    focus: &Focus,
+    is_shown: impl Fn(&Mark) -> bool,
     spec: &mut LineSpec,
 ) {
     for mark in &d.marks {
@@ -423,13 +440,9 @@ fn marks(
             let i = moved(&i.range);
             i.start < range.end && range.start < i.end
         });
-        let revealed = match &mark.reveal {
-            Reveal::Token(t) | Reveal::Block(t) => focus.touches(&moved(t)),
-            Reveal::Line => active,
-        };
         // Hiding a fence would leave an empty row where it was.
         let hide = mark.hide && spec.kind != LineKind::Code;
-        if hide && !revealed && !in_image && mark.glyph.is_none() {
+        if hide && !is_shown(mark) && !in_image && mark.glyph.is_none() {
             // Nested tokens can share a mark's bytes.
             let from = spec.hidden.last().map_or(0, |h| h.end).max(r.start);
             if from < r.end {
@@ -497,14 +510,18 @@ mod tests {
 
     fn spec(text: &str, caret: usize) -> LineSpec {
         let buffer = Buffer::open(text.as_bytes()).unwrap();
-        let mut page = Page::new(&buffer);
+        spec_in(&mut Page::new(&buffer), &buffer, caret)
+    }
+
+    fn spec_in(page: &mut Page, buffer: &Buffer, caret: usize) -> LineSpec {
         let focus = Focus {
             caret,
             selection: caret..caret,
             marked: None,
+            is_reading: false,
             lit: Some(0..=0),
         };
-        page.spec(&buffer, &focus, buffer.len_lines() - 1, 100.0)
+        page.spec(buffer, &focus, buffer.len_lines() - 1, 100.0)
     }
 
     #[test]
@@ -516,6 +533,33 @@ mod tests {
         let near = spec(text, text.find("写").unwrap());
         assert!(near.hidden.is_empty());
         assert!(near.looks.contains(&(at..at + 2, Look::MARK)));
+    }
+
+    #[test]
+    fn marks_show_when_they_have_changed() {
+        let of = |old: &str, new: &str| {
+            let compared = Comparison::of(old, new);
+            let buffer = Buffer::open(compared.text.as_bytes()).unwrap();
+            let mut page = Page::new(&buffer);
+            page.compared = compared.into();
+            spec_in(&mut page, &buffer, 0)
+        };
+        let bold = of("x\n\n先 **写** 下", "x\n\n先 写 下");
+        assert_eq!(
+            (bold.text.as_str(), &bold.hidden[..]),
+            ("先 **写** 下", &[][..])
+        );
+        let removed = |spec: &LineSpec, r: Range<usize>| spec.looks.contains(&(r, Look::REMOVED));
+        assert!(removed(&bold, 4..6) && removed(&bold, 9..11));
+        // What is around a change stays as it is.
+        assert_eq!(of("x\n\n先 **写** 下", "x\n\n再 **写** 下").hidden.len(), 2);
+
+        assert!(
+            of("x\n\n题", "x\n\n# 题").active,
+            "a title shows no mark by itself"
+        );
+        assert!(!of("x\n\n# 题", "x\n\n# 目").active);
+        assert!(of("x\n\n---", "x").active);
     }
 
     #[test]

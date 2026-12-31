@@ -2,8 +2,9 @@
 
 use crate::settings::Settings;
 use gpui::{
-    App, BoxShadow, Div, FontFallbacks, Hsla, InteractiveElement as _, MouseButton, Pixels, Point,
-    Styled as _, Window, WindowAppearance, black, div, font, point, px, rgb, rgba,
+    App, BoxShadow, Div, FontFallbacks, Hsla, InteractiveElement as _, MouseButton,
+    ParentElement as _, Pixels, Point, Styled as _, Window, WindowAppearance, black, div, font,
+    point, px, rgb, rgba,
 };
 use gpui_kit::component::input::CursorBlink;
 use ovid_editor::Colors;
@@ -145,6 +146,12 @@ impl Theme {
             kit.radius = px(12.);
             kit.cursor_blink = CursorBlink::default().with_idle_timeout(Duration::from_secs(20));
         });
+    }
+
+    /// `page` as a sheet beside a list.
+    pub fn beside(&self, page: Div) -> Div {
+        let page = page.rounded(CORNER).shadow(self.raised(6.));
+        div().flex_1().min_w_0().p(px(8.)).pl_0().child(page)
     }
 
     /// A line around something, and a shadow this deep below it.

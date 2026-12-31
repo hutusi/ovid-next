@@ -3,6 +3,7 @@ menu:
   new: 新文章
   open: 打开…
   save: 保存
+  versions: 较早的版本
   rename: 重新命名…
   move: 移到文件夹…
   trash: 移到废纸篓
@@ -42,6 +43,7 @@ library:
   folders: 文件夹
   tags: 标签
   today: 今天
+  yesterday: 昨天
   day: "%-m月%-d日"
   day_of_year: "%Y年%-m月%-d日"
 pieces:
@@ -49,6 +51,7 @@ pieces:
   move: 移到文件夹
   rename: 重新命名
   finder: 在访达中显示
+  versions: 较早的版本
   trash: 移到废纸篓
   renamed: "文件现在叫“%{name}”"
   moved: "“%{name}”已移到 %{folder}"
@@ -56,6 +59,16 @@ pieces:
   link: "“%{name}”是链接，离开所在的文件夹就会失效"
   failed: "没能移动“%{name}”：%{why}"
   undo: 撤销
+versions:
+  title: 较早的版本
+  now: 现在
+  at: "%{day} %{time}"
+  changes: "之后加了 %{added}，删了 %{removed}"
+  no_changes: 之后文字没有变
+  unreadable: Ovid 无法显示这个版本
+  between: "从 %{when} 到现在的改动"
+  go_back: 回到这个版本
+  note: 写作时，Ovid 大约每十分钟留一个版本，只存在这台 Mac 上。
 ask:
   folder: 查找文件夹，或输入新名字
   new_folder: "新建文件夹“%{name}”"

@@ -2,12 +2,14 @@
 //! to another folder, or to the Trash. All of it can be taken back.
 
 use super::{LIST, LibraryView, Row, shows_list};
+use crate::EarlierVersions;
 use crate::ask::{About, Answer, Ask};
 use crate::piece::PieceView;
 use crate::settings::{self, Settings};
 use crate::shelves;
 use crate::theme::Theme;
 use crate::trash::Trash;
+use crate::versions::{Store, tell};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Context, DismissEvent, Div, Entity, FontWeight, InteractiveElement as _,
@@ -92,6 +94,10 @@ impl LibraryView {
                 if let Some((file, _)) = view.file_of(row, window, cx) {
                     cx.reveal_path(&file);
                 }
+            }))
+            .item(item("versions", |view, row, _, window, cx| {
+                view.open_row(row, window, cx);
+                window.dispatch_action(Box::new(EarlierVersions), cx);
             }))
             .separator()
             .item(item("trash", |view, row, _, window, cx| {
@@ -201,6 +207,7 @@ impl LibraryView {
             Ok(now) => now,
             Err(e) => return self.say_failed(&name, &e, cx),
         };
+        tell(cx.global::<Store>().0.move_along(&file, &now));
         let shown = piece.clone().filter(|piece| *piece == self.shown);
         if shown.is_some() {
             let new = self.new_piece(window, cx);
@@ -276,8 +283,13 @@ impl LibraryView {
         }
         match move_file(from, to) {
             Ok(to) => {
+                tell(cx.global::<Store>().0.move_along(from, &to));
                 match piece {
-                    Some(piece) => piece.update(cx, |piece, cx| piece.moved_to(to.clone(), cx)),
+                    Some(piece) => piece.update(cx, |piece, cx| {
+                        // Those on screen are where the piece was.
+                        piece.leave_versions(window, cx);
+                        piece.moved_to(to.clone(), cx);
+                    }),
                     None => {
                         self.has_come(&to, None, cx);
                         self.look(cx);

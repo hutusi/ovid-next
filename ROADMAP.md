@@ -7,12 +7,10 @@ one can use. What is done is in the [changelog](CHANGELOG.md).
 
 Ovid opens on a folder, with a list of its pieces beside the page, and its
 folders and tags beside that. ⌘P finds anything in it. What isn't saved survives
-a crash. Still to come:
+a crash, and what a piece said before can be brought back. Still to come:
 
-- The rest of a piece's menu: a tag, a copy, and earlier versions once they are
-  there
+- The rest of a piece's menu: a tag and a copy
 - Find and replace, an insert menu, information about a piece
-- Earlier versions
 - Images, shown and pasted. They go along when a piece moves to another folder.
   Code, tables and formulas as text
 - Preferences

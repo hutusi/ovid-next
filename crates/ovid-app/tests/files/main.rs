@@ -8,13 +8,16 @@ mod format;
 mod library;
 mod many_pieces;
 mod moving;
+mod versions;
 
 use gpui::{
     ClipboardItem, Entity, EntityInputHandler as _, KeyBinding, MouseDownEvent, MouseUpEvent,
     PlatformInput, TestAppContext, VisualTestContext,
 };
 use ovid_app::piece::{PieceView, Save};
+use ovid_app::versions::Store;
 use ovid_editor::actions;
+use ovid_library::versions::Versions;
 use ovid_text::journal::{self, Journal};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -52,12 +55,26 @@ fn open_new<'a>(
     open_with(None, Some(home.path()), journal, cx)
 }
 
+/// Have earlier versions in `folder`, instead of nowhere.
+fn keep_versions(folder: &Path, cx: &mut TestAppContext) -> Versions {
+    let versions = Versions::new(folder.to_owned());
+    cx.update(|cx| cx.set_global(Store(versions.clone())));
+    versions
+}
+
+fn keep_none(cx: &mut TestAppContext) {
+    if !cx.update(|cx| cx.has_global::<Store>()) {
+        keep_versions(Path::new("/nowhere"), cx);
+    }
+}
+
 fn open_with<'a>(
     path: Option<&Path>,
     home: Option<&Path>,
     journal: Journal,
     cx: &'a mut TestAppContext,
 ) -> (Entity<PieceView>, &'a mut VisualTestContext) {
+    keep_none(cx);
     let (path, home) = (path.map(Path::to_owned), home.map(Path::to_owned));
     let (view, cx) = cx.add_window_view(|window, cx| {
         let view = PieceView::new(path, home, journal, window, cx);

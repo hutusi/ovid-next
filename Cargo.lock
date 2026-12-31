@@ -5058,6 +5058,7 @@ dependencies = [
  "ovid-markdown",
  "ovid-text",
  "proptest",
+ "similar",
  "unicode-segmentation",
 ]
 
@@ -5065,6 +5066,7 @@ dependencies = [
 name = "ovid-library"
 version = "0.1.0"
 dependencies = [
+ "jiff 1.1.1",
  "libc",
  "notify",
  "ovid-markdown",
