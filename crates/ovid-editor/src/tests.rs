@@ -866,6 +866,23 @@ fn found_words_with_a_mark_in_them_are_left_as_they_are(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn no_address_is_changed(cx: &mut TestAppContext) {
+    // As they are in real writing.
+    let text = "旧rust，见https://rust.org，<https://rust.org>和[Rust][rust]。\n\n<img src=\"rust.png\">\n\n[rust]: https://rust.org \"Rust\"";
+    let (e, cx) = open(text, cx);
+    look_for(&e, "rust", cx);
+    assert_eq!(count_found(&e, cx), (Some(1), 9));
+    e.update(cx, |e, cx| e.replace_all_found("新", cx));
+    let left = text.replace("旧rust", "旧新").replace("[Rust]", "[新]");
+    assert_eq!(e.read_with(cx, |e, _| e.text()), left);
+    // Nor is one by one.
+    for _ in 0..9 {
+        e.update(cx, |e, cx| e.replace_found("新", cx));
+    }
+    assert_eq!(e.read_with(cx, |e, _| e.text()), left);
+}
+
+#[gpui::test]
 fn found_words_are_replaced_one_by_one(cx: &mut TestAppContext) {
     let (e, cx) = open("写，写，写", cx);
     look_for(&e, "写", cx);

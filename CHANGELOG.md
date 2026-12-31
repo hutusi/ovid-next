@@ -24,8 +24,8 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
   Enter or ⌘G goes to the next, with ⇧ to the one before. If words are selected, it
   begins with those. "Replace" puts other words there one by one, and "All" everywhere
   at once, which a single ⌘Z takes back. Capital letters are the same as small ones.
-  Where a link or a picture leads is never found, so replacing can't break it. Words of
-  which only a part is bold are found, but left as they are.
+  Replacing never changes where a link or a picture leads, nor any other web address.
+  Words of which only a part is bold are left as they are, too.
 - **New pieces need no name**: ⌘N gives an empty page. Its file is named after
   the first line as soon as there are words, and the name follows that line until
   the piece is closed. Files that were there before keep their names.
