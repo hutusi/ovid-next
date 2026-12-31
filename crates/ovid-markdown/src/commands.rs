@@ -778,16 +778,21 @@ fn around(range: Range<usize>, open: &str, close: &str) -> Vec<TextEdit> {
 }
 
 /// `words` with all of the inline code that they are in: marks in it would be
-/// code too. Code that goes on in another line than theirs is left as it is.
-fn out_of_code(spans: &[Styled], line: Range<usize>, mut words: Range<usize>) -> Range<usize> {
-    let in_line = |s: &&Styled| line.start <= s.outer.start && s.outer.end <= line.end;
-    let code = spans.iter().filter(|s| s.style == Inline::Code);
-    for code in code.filter(in_line) {
+/// code too. There is no place for any if it goes on in another line.
+///
+/// This looks at every span for each line, which only takes long with thousands
+/// of lines that all have code in them.
+fn out_of_code(
+    spans: &[Styled],
+    line: Range<usize>,
+    mut words: Range<usize>,
+) -> Option<Range<usize>> {
+    for code in spans.iter().filter(|s| s.style == Inline::Code) {
         if code.outer.start < words.end && words.start < code.outer.end {
             words = words.start.min(code.outer.start)..words.end.max(code.outer.end);
         }
     }
-    words
+    (line.start <= words.start && words.end <= line.end).then_some(words)
 }
 
 fn link(region: &str, base: usize, lines: &[Line], sel: &Range<usize>) -> Option<Outcome> {
@@ -824,7 +829,7 @@ fn link(region: &str, base: usize, lines: &[Line], sel: &Range<usize>) -> Option
         }
     }
     let spans = styled_spans(region);
-    words = out_of_code(&spans, line.start - base..line.end() - base, words);
+    words = out_of_code(&spans, line.start - base..line.end() - base, words)?;
     // One doesn't see whether the marks around the words are selected.
     for span in spans {
         if words.start <= span.inner.start && span.inner.end <= words.end {
@@ -889,7 +894,10 @@ fn toggle_inline(
         };
         let mut words = words_in(region, ls + a.content, s..e);
         if style != Inline::Code {
-            words = out_of_code(&spans, ls..le, words);
+            let Some(all) = out_of_code(&spans, ls..le, words) else {
+                continue;
+            };
+            words = all;
         }
         if empty || !words.is_empty() {
             segs.push(words);
@@ -1126,6 +1134,19 @@ mod tests {
         }
         assert_eq!(run(Command::Bold, "**`{code}`**。"), "{`code`}。");
         assert_eq!(run(Command::InlineCode, "看`{code}`。"), "看{code}。");
+    }
+
+    /// With all of the paragraph, as the page gives it.
+    #[test]
+    fn code_over_two_lines_is_left_alone() {
+        let text = "看`一\n二`。";
+        for words in ["一", "二", "`一\n二`"] {
+            let at = text.find(words).unwrap();
+            for command in [Command::Link, Command::Bold, Command::Italic] {
+                let made = apply(command, text, 0, at, at + words.len(), &[]);
+                assert_eq!(made, None, "{command:?} of {words}");
+            }
+        }
     }
 
     #[test]
