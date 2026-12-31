@@ -59,8 +59,7 @@ impl Editor {
         let mut rows = vec![];
         for placed in lines {
             let Some(laid) = &placed.laid else { continue };
-            let start = self.buffer.line_start(placed.line);
-            let end = self.buffer.line_end(placed.line);
+            let Range { start, end } = placed.range;
             if range.is_empty() || range.start > end || range.end <= start {
                 continue;
             }
@@ -81,7 +80,8 @@ impl Editor {
 /// A line that is in view.
 struct Placed {
     laid: Option<Rc<LaidLine>>,
-    line: usize,
+    /// Where it is in the piece.
+    range: Range<usize>,
     /// The top of its first row, from the view's top.
     y: f32,
     kind: LineKind,
@@ -152,7 +152,7 @@ impl Element for EditorElement {
                 let above = if is_gap { 0.0 } else { e.above(line) };
                 lines.push(Placed {
                     laid: (!is_gap).then(|| e.laid(line, &ts)),
-                    line,
+                    range: e.buffer.line_start(line)..e.buffer.line_end(line),
                     y: y + above,
                     kind: e.page.kind(&e.buffer, line),
                 });
@@ -160,7 +160,7 @@ impl Element for EditorElement {
                 line += 1;
             }
             e.page.end_frame();
-            let end = lines.last().map_or(0, |last| e.buffer.line_end(last.line));
+            let end = lines.last().map_or(0, |last| last.range.end);
             let seen = e.buffer.line_start(e.top.line)..end;
             let added = touching(&e.page.compared.added, &seen).iter();
             e.added = added.flat_map(|r| e.rows(r, &lines, false)).collect();
@@ -247,8 +247,7 @@ fn paint_page(editor: &Entity<Editor>, lines: &[Placed], window: &mut Window, cx
     let mut caret_at = None;
     for placed in lines {
         let Some(laid) = &placed.laid else { continue };
-        let start = e.buffer.line_start(placed.line);
-        let end = e.buffer.line_end(placed.line);
+        let Range { start, end } = placed.range;
         if show_caret && (start..=end).contains(&caret) {
             let (row, x) = laid.caret(caret - start, upstream);
             let (top, height) = laid.caret_box();
