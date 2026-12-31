@@ -95,7 +95,8 @@ impl Versions {
     /// that are there already are of a file that is gone, and stay.
     pub fn move_along(&self, from: &Path, to: &Path) -> io::Result<()> {
         let folder = self.folder(to);
-        for version in self.of(from) {
+        // The oldest first, so that any that have to be later stay in order.
+        for version in self.of(from).into_iter().rev() {
             fs::create_dir_all(&folder)?;
             let is_this = |file: &Path| is_one(file, &version.file);
             fs::rename(&version.file, place(&folder, version.when, is_this)?)?;
@@ -185,9 +186,8 @@ mod tests {
         }
         versions.keep(&to, "丙".as_bytes(), when).unwrap();
         versions.move_along(&piece, &to).unwrap();
-        let mut all = said(&versions, &to);
-        all.sort();
-        assert_eq!(all, ["丙", "乙", "甲"], "and what is there already, once");
+        // The same words are kept once, and the later ones are still the later.
+        assert_eq!(said(&versions, &to), ["乙", "甲", "丙"]);
     }
 
     #[test]
