@@ -8,6 +8,7 @@ use crate::settings::{self, Settings};
 use crate::shelves;
 use crate::theme::Theme;
 use crate::trash::Trash;
+use crate::versions::{Store, tell};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Context, DismissEvent, Div, Entity, FontWeight, InteractiveElement as _,
@@ -201,6 +202,7 @@ impl LibraryView {
             Ok(now) => now,
             Err(e) => return self.say_failed(&name, &e, cx),
         };
+        tell(cx.global::<Store>().0.move_along(&file, &now));
         let shown = piece.clone().filter(|piece| *piece == self.shown);
         if shown.is_some() {
             let new = self.new_piece(window, cx);
@@ -276,6 +278,7 @@ impl LibraryView {
         }
         match move_file(from, to) {
             Ok(to) => {
+                tell(cx.global::<Store>().0.move_along(from, &to));
                 match piece {
                     Some(piece) => piece.update(cx, |piece, cx| piece.moved_to(to.clone(), cx)),
                     None => {

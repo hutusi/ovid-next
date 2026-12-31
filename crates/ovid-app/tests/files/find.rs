@@ -289,6 +289,7 @@ fn the_pick_stays_while_a_piece_gets_its_name(cx: &mut TestAppContext) {
 fn find_shows_what_is_there_once_it_is_known(cx: &mut TestAppContext) {
     let folder = folder_with(&[("a.md", "甲")]);
     cx.update(gpui_kit::init);
+    keep_none(cx);
     let nowhere = PathBuf::from("/nowhere");
     let path = folder.path().to_owned();
     let (_, cx) = cx.add_window_view(|window, cx| {

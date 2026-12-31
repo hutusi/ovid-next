@@ -11,10 +11,12 @@ use ovid_app::piece::PieceView;
 use ovid_app::settings;
 use ovid_app::theme::Appearance::{self, Dark, Light};
 use ovid_app::trash::Trash;
+use ovid_app::versions::Store;
 use ovid_app::welcome::WelcomeView;
 use ovid_app::{fonts, speak};
 use ovid_editor::actions;
 use ovid_library::shelf::Shelf;
+use ovid_library::versions::Versions;
 use ovid_text::journal::Journal;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -190,6 +192,7 @@ impl Pictures {
         cx.update(|cx| {
             gpui_kit::init(cx);
             fonts::load(cx);
+            cx.set_global(Store(Versions::new("/nowhere".into())));
             settings::change(cx, |s| s.appearance = appearance);
         });
         cx

@@ -1,5 +1,6 @@
 //! Things done in any order, with saves left halfway.
 
+use super::versions::said;
 use super::*;
 use ovid_library::file::{Expected, Version};
 use proptest::prelude::*;
@@ -115,6 +116,7 @@ struct Model {
     now: Vec<Option<String>>,
     /// What the writer has agreed to replace.
     agreed: Vec<Expected>,
+    versions: Versions,
     /// The page whenever a word was accepted. Only then may the characters
     /// of that word be in the text.
     accepted: String,
@@ -173,6 +175,9 @@ impl Model {
             "write_again" => self.agreed.push(Expected::Nothing),
             _ => {}
         }
+        // A word that isn't finished is no text yet.
+        let text = |v: &PieceView, cx: &gpui::App| v.editor().read(cx).snapshot().text();
+        let page = self.view.read_with(&self.cx, text);
         press(answer, &mut self.cx);
         let taken = |v: &PieceView| (!v.has_trouble()).then(|| v.path().map(Path::to_owned));
         if answer == "use_other"
@@ -180,6 +185,10 @@ impl Model {
         {
             let n = self.paths.iter().position(|p| *p == path).unwrap();
             self.known[n] = self.now[n].clone();
+            assert!(
+                said(&self.versions, &path).contains(&page),
+                "{page:?} is gone"
+            );
         }
     }
 
@@ -274,6 +283,12 @@ impl Model {
                 "{before:?} was replaced by {now:?}, and nobody asked"
             );
             prop_assert!(now.is_some(), "a file was removed: {before:?}");
+            if *before != self.known[n]
+                && let Some(text) = before
+            {
+                let kept = said(&self.versions, &self.paths[n]);
+                prop_assert!(kept.contains(text), "{text:?} isn't in {kept:?}");
+            }
             self.known[n] = now.clone();
         }
         let (clean, text, path) = self.view.read_with(&self.cx, |v, cx| {
@@ -337,8 +352,9 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
         let asked = [Step::Type("写"), Step::Write(0), Step::Pass(1100)];
         steps.splice(..0, asked);
     }
-    let journals = TempDir::new().unwrap();
+    let (journals, kept) = (TempDir::new().unwrap(), TempDir::new().unwrap());
     let mut single = TestAppContext::single();
+    let versions = keep_versions(kept.path(), &mut single);
     let first = !matches!(start, Start::Untitled | Start::InLibrary);
     let first = first.then_some(paths[0].as_path());
     let home = (start == Start::InLibrary).then(|| folder.path().to_owned());
@@ -356,6 +372,7 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
         known: vec![],
         now: vec![],
         agreed: vec![],
+        versions,
         accepted: String::new(),
     };
     model.look();

@@ -10,6 +10,8 @@ use gpui::{
 use ovid_app::fonts;
 use ovid_app::library::LibraryView;
 use ovid_app::settings;
+use ovid_app::versions::Store;
+use ovid_library::versions::Versions;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -56,6 +58,7 @@ fn main() -> anyhow::Result<()> {
     cx.update(|cx| {
         gpui_kit::init(cx);
         fonts::load(cx);
+        cx.set_global(Store(Versions::new("/nowhere".into())));
         settings::change(cx, |s| s.shelves = true);
     });
     let started = Instant::now();

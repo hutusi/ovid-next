@@ -10,15 +10,18 @@ pub mod settings;
 mod shelves;
 pub mod theme;
 pub mod trash;
+pub mod versions;
 pub mod welcome;
 pub mod windows;
 
 use gpui::{App, KeyBinding, Menu, MenuItem};
 use library::LibraryView;
+use ovid_library::versions::Versions;
 use rust_i18n::t;
 use settings::Settings;
 use std::path::PathBuf;
 use trash::Trash;
+use versions::Store;
 
 rust_i18n::i18n!("../../locales", fallback = "en");
 
@@ -59,6 +62,7 @@ pub fn run() {
             bind_keys(cx);
             cx.set_global(Settings::read(support().join("settings.json")));
             cx.set_global(Trash::Mac);
+            cx.set_global(Store(Versions::new(support().join("Versions"))));
             settings::handle_changes(cx);
             windows::handle_quitting(cx);
             windows::handle_commands(cx);
@@ -95,7 +99,8 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// Where Ovid keeps what isn't writing: its settings and the journals.
+/// Where Ovid keeps what isn't in the writer's folder: its settings, the journals
+/// and earlier versions.
 fn support() -> PathBuf {
     let home = std::env::home_dir().unwrap_or_default();
     home.join("Library/Application Support/Ovid")

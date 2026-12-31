@@ -59,7 +59,9 @@ Change them in the same commit as the code.
   state it is, and only that state is then saved. Only one save is under way at
   a time. A window with unsaved words doesn't close, and one that can't be
   asked counts as having some. Whatever isn't in the file is in the piece's
-  journal: call `PieceView::keep` wherever that changes.
+  journal: call `PieceView::keep` wherever that changes. What the writer agrees to
+  replace or to leave goes to `Versions` first, and whatever moves a file moves its
+  versions too.
 - **What an input method commits is only text.** No Markdown rule, shortcut or
   automatic edit may act on it. What it shows before that isn't text at all:
   `Editor::snapshot` leaves it out, and no command does anything until the word
@@ -95,6 +97,8 @@ than it is worth. Don't add any without a case from real use; a comment will do.
 - Another app writes the file in the last fraction of a millisecond of a save,
   after Ovid has looked at it. Its text is then replaced. So is that of a file which
   it puts where Ovid is moving a piece to, in the same moment.
+- Earlier versions stay under the old name when a piece is renamed or moved in
+  Finder. If they can't be kept, nobody is told, and nothing waits.
 - Another program changes Ovid's own `.~….tmp` file during a save.
 - A file keeps its permissions when Ovid saves it, and a new one has the usual
   ones, whatever the piece had before: after "Save it again", in a new place,

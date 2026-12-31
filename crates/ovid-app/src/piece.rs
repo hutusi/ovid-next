@@ -4,6 +4,7 @@ use crate::format;
 use crate::library;
 use crate::settings::{self, Settings};
 use crate::theme::{CORNER, MAC_BUTTONS, Theme, title_bar};
+use crate::versions::{Store, tell};
 use futures::FutureExt as _;
 use futures::future::Shared;
 use gpui::prelude::FluentBuilder as _;
@@ -15,13 +16,14 @@ use gpui::{
 use ovid_editor::{Editor, EditorEvent, PageStyle};
 use ovid_library::file::{self, Expected, SaveError, Version};
 use ovid_library::name;
+use ovid_library::versions::Versions;
 use ovid_markdown::count::{Count, count};
 use ovid_markdown::front_matter;
 use ovid_text::journal::{Journal, Unsaved};
 use ovid_text::{Buffer, State};
 use rust_i18n::t;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 gpui::actions!(ovid, [Save]);
 
@@ -94,6 +96,8 @@ pub struct PieceView {
     trouble: Option<Trouble>,
     /// Holds whatever isn't in the file.
     journal: Journal,
+    /// Hold what the file doesn't say any more.
+    versions: Versions,
     /// The save under way. There is never more than one.
     saving: Option<Saving>,
     save_later: Option<Task<()>>,
@@ -118,6 +122,7 @@ impl PieceView {
             None => (Buffer::new(), None, None),
         };
         cx.default_global::<Settings>();
+        let versions = cx.global::<Store>().0.clone();
         let count = length(&buffer.text());
         let editor = cx.new(|cx| {
             let mut editor = Editor::new(buffer, PageStyle::default(), cx);
@@ -140,6 +145,7 @@ impl PieceView {
             asking: false,
             trouble,
             journal,
+            versions,
             saving: None,
             save_later: None,
             unsaved_since: None,
@@ -366,6 +372,7 @@ impl PieceView {
         };
         let to = name::place(folder, &name, Some(path));
         if to != *path && std::fs::rename(&*path, &to).is_ok() {
+            tell(self.versions.move_along(path, &to));
             *path = to;
         }
     }
@@ -382,11 +389,14 @@ impl PieceView {
         self.unsaved_since = None;
         self.save_later = None;
         let (text, state) = self.editor.update(cx, |e, _| e.begin_save());
-        let journal = self.journal.clone();
+        let (journal, versions) = (self.journal.clone(), self.versions.clone());
         let saving = cx.background_spawn(async move {
             // It has to name the right file first, or after a crash the words
             // could go to one that they were kept out of.
             journal.finish();
+            if let Expected::Version(known) = expected {
+                tell(versions.before_save(&path, known));
+            }
             match file::save(&path, &text.bytes(), expected) {
                 Ok(version) => Ok((version, state)),
                 Err(e) => Err(Trouble::of(e, expected)),
@@ -521,6 +531,7 @@ impl PieceView {
 
     fn replace(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         if let (Some(path), Some(there)) = (self.path(), self.asks_about()) {
+            tell(self.versions.keep_file(path, there));
             self.save_to(path.to_owned(), Expected::Version(there), window, cx);
         }
     }
@@ -537,9 +548,18 @@ impl PieceView {
         self.ask_where(window, cx);
     }
 
+    /// Keep what the page says now as an earlier version.
+    fn keep_page(&self, cx: &App) {
+        if let Some(path) = self.path() {
+            let text = self.editor.read(cx).snapshot().bytes();
+            tell(self.versions.keep(path, &text, SystemTime::now()));
+        }
+    }
+
     /// Take the file as it is now, even if it has changed again: the writer
     /// sees it at once, and their own words are one undo away.
     fn use_other(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.keep_page(cx);
         self.trouble = self.read_again(cx).err();
         self.keep(cx);
         cx.notify();
