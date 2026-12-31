@@ -65,7 +65,10 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
 
 - The line you are on stays where it is when the window gets another width or the
   text another size. It could end up out of view.
-- ⌘B and ⌘I on a word in inline code make all of that code bold or italic. The
-  marks used to end up in the code.
+- ⌘B and ⌘I put marks only where they work. Between a letter and punctuation `**`
+  does nothing, which is common in Chinese, so the punctuation at the ends of what is
+  selected stays outside there: `说“**你好**”吧`.
+- ⌘B and ⌘I on a word in inline code make all of that code bold or italic, or do
+  nothing if there is a letter right beside it. The marks used to end up in the code.
 - A new piece can have the title of one that you removed in Finder: the list opens
   the new one, and undo there no longer goes back to the text of the old.

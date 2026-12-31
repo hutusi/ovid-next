@@ -619,6 +619,13 @@ fn holders<'a>(spans: &'a [Styled], segs: &[Range<usize>]) -> Vec<Option<&'a Sty
     out
 }
 
+/// Those of `spans` with this style, in the order that `holders` needs.
+fn of_style(style: Inline, mut spans: Vec<Styled>) -> Vec<Styled> {
+    spans.retain(|sp| sp.style == style);
+    spans.sort_by_key(|sp| (sp.outer.start, std::cmp::Reverse(sp.outer.end)));
+    spans
+}
+
 /// Deletions of `ranges` (region offsets), merged where they touch.
 fn deletions(mut ranges: Vec<Range<usize>>, base: usize) -> Vec<TextEdit> {
     ranges.retain(|r| !r.is_empty());
@@ -795,6 +802,59 @@ fn out_of_code(
     (line.start <= words.start && words.end <= line.end).then_some(words)
 }
 
+/// `words` without the punctuation at an end that has a letter right outside:
+/// marks between the two don't work, as in `说**“好”**吧`, but `说“**好**”吧` does.
+fn off_punctuation(region: &str, words: Range<usize>) -> Range<usize> {
+    let is_letter = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    // An accent that is stored apart is neither, and stays with its letter.
+    let is_punctuation = |c: char| {
+        let is_wide = matches!(c, '\u{2010}'..='\u{303f}' | '\u{ff00}'..='\u{ffef}');
+        c.is_ascii_punctuation() || is_wide && !c.is_alphanumeric()
+    };
+    let (before, rest) = region.split_at(words.start);
+    let (text, after) = rest.split_at(words.len());
+    let mut inner = text;
+    if is_letter(before.chars().next_back()) {
+        inner = inner.strip_prefix(is_punctuation).unwrap_or(inner);
+        inner = inner.trim_start();
+    }
+    let start = words.start + text.len() - inner.len();
+    if is_letter(after.chars().next()) {
+        inner = inner.strip_suffix(is_punctuation).unwrap_or(inner);
+        inner = inner.trim_end();
+    }
+    start..start + inner.len()
+}
+
+/// What gives `segs` the style, without the marks that wouldn't: next to a
+/// letter they don't work around code, for one, and would only be more text.
+fn marks(style: Inline, region: &str, base: usize, segs: &[&Range<usize>]) -> Vec<TextEdit> {
+    let mut edits = vec![];
+    // The text as it would be, and where the segments are in it.
+    let mut text = String::new();
+    let mut marked = vec![];
+    let mut done = 0;
+    for seg in segs {
+        let words = region.get((*seg).clone()).unwrap_or_default();
+        let (open, close) = delimiters(style, words);
+        text += region.get(done..seg.start).unwrap_or_default();
+        text += &open;
+        marked.push(text.len()..text.len() + words.len());
+        text += words;
+        text += &close;
+        done = seg.end;
+        edits.push(around(seg.start + base..seg.end + base, &open, &close));
+    }
+    text += region.get(done..).unwrap_or_default();
+    let spans = of_style(style, styled_spans(&text));
+    let work = holders(&spans, &marked).into_iter();
+    let edits = edits.into_iter().zip(work);
+    edits
+        .filter(|(_, by)| by.is_some())
+        .flat_map(|(e, _)| e)
+        .collect()
+}
+
 fn link(region: &str, base: usize, lines: &[Line], sel: &Range<usize>) -> Option<Outcome> {
     // The words of a link are in one block, and here in one line of it.
     let [line] = lines else { return None };
@@ -858,7 +918,7 @@ fn toggle_inline(
     // selection, the word around the caret (possibly empty).
     let mut segs: Vec<Range<usize>> = vec![];
     let empty = sel.is_empty();
-    let mut spans = styled_spans(region);
+    let spans = styled_spans(region);
     if empty {
         if let Some(out) = step_over_end(style, &spans, region, base, caret) {
             return Some(out);
@@ -897,18 +957,16 @@ fn toggle_inline(
             let Some(all) = out_of_code(&spans, ls..le, words) else {
                 continue;
             };
-            words = all;
+            words = off_punctuation(region, all);
         }
         if empty || !words.is_empty() {
             segs.push(words);
         }
     }
     let seg0 = segs.first().cloned()?;
-    spans.retain(|sp| sp.style == style);
-    spans.sort_by_key(|sp| (sp.outer.start, std::cmp::Reverse(sp.outer.end)));
+    let spans = of_style(style, spans);
     let held = holders(&spans, &segs);
     let (open0, _) = delimiters(style, region.get(seg0.clone()).unwrap_or_default());
-    let mut edits: Vec<TextEdit> = vec![];
     // A pair just inserted with nothing typed in it (`**|**`): the runs of
     // the delimiter character on each side say whether it holds the style.
     let empty_pair = seg0
@@ -931,26 +989,31 @@ fn toggle_inline(
             Some(n)
         })
         .flatten();
-    if let (Some(n), None) = (empty_pair, held[0]) {
-        edits = deletions(
-            vec![seg0.start - n..seg0.start, seg0.start..seg0.start + n],
-            base,
-        );
-    } else if held.iter().all(Option::is_some) {
-        let mut cut = vec![];
-        for sp in held.iter().flatten() {
-            cut.extend(sp.delimiters());
+    let mut edits = match (empty_pair, held[0]) {
+        (Some(n), None) => {
+            let pair = vec![seg0.start - n..seg0.start, seg0.start..seg0.start + n];
+            deletions(pair, base)
         }
+        // For what is typed next.
+        (None, None) if seg0.is_empty() => {
+            let (open, close) = delimiters(style, "");
+            around(seg0.start + base..seg0.end + base, &open, &close)
+        }
+        _ => {
+            let without = segs.iter().zip(&held).filter(|(_, by)| by.is_none());
+            let without: Vec<_> = without.map(|(seg, _)| seg).collect();
+            marks(style, region, base, &without)
+        }
+    };
+    // All that can have the style has it.
+    if edits.is_empty() {
+        let mut cut: Vec<_> = held
+            .iter()
+            .flatten()
+            .flat_map(|sp| sp.delimiters())
+            .collect();
         cut.dedup();
         edits = deletions(cut, base);
-    } else {
-        for (seg, h) in segs.iter().zip(&held) {
-            if h.is_some() {
-                continue;
-            }
-            let (open, close) = delimiters(style, region.get(seg.clone()).unwrap_or_default());
-            edits.extend(around(seg.start + base..seg.end + base, &open, &close));
-        }
     }
     if edits.is_empty() {
         return None;
@@ -1125,15 +1188,36 @@ mod tests {
     #[test]
     fn marks_go_around_code_and_not_into_it() {
         for (before, after) in [
-            ("看`{code}`。", "看**{`code`}**。"),
-            ("看`a {b} c`。", "看**{`a b c`}**。"),
+            ("看 `{code}`。", "看 **{`code`}**。"),
+            ("看 `a {b} c`。", "看 **{`a b c`}**。"),
             ("{看`a} b`。", "**{看`a b`}**。"),
-            ("看`co|de`。", "看**`co|de`**。"),
+            ("看 `co|de`。", "看 **`co|de`**。"),
+            // They wouldn't work here.
+            ("看`{code}`。", "看`{code}`。"),
+            ("看`co|de`。", "看`co|de`。"),
         ] {
             assert_eq!(run(Command::Bold, before), after);
         }
         assert_eq!(run(Command::Bold, "**`{code}`**。"), "{`code`}。");
         assert_eq!(run(Command::InlineCode, "看`{code}`。"), "看{code}。");
+    }
+
+    #[test]
+    fn marks_beside_chinese_letters_work() {
+        for (before, after) in [
+            ("他说{“你好”}吧", "他说“**{你好}**”吧"),
+            ("他说{你好。}然后", "他说**{你好}**。然后"),
+            ("他说{你好。}", "他说**{你好。}**"),
+            ("{《书》}里", "**{《书}**》里"),
+            ("他{“‘好’”}说", "他“**{‘好’}**”说"),
+            ("用{C#}写", "用**{C}**#写"),
+            ("看{[这里](a)}。", "看{[这里](a)}。"),
+            // One of its words is bold, and wouldn't be any more.
+            ("用{你**好**吧}了", "用{你**好**吧}了"),
+        ] {
+            assert_eq!(run(Command::Bold, before), after);
+        }
+        assert_eq!(run(Command::Bold, "他说{“**你好**”}吧"), "他说“{你好}”吧");
     }
 
     /// With all of the paragraph, as the page gives it.
@@ -1552,6 +1636,42 @@ mod tests {
                     })
                     .min_by_key(|sp| sp.outer.len());
                 prop_assert_eq!(got, want, "{:?} in {:?}", seg, text);
+            }
+        }
+
+        /// All marks that a style brings along are marks and not text, and
+        /// the second time they are gone again.
+        #[test]
+        fn marks_work_or_are_left_out(
+            parts in prop::collection::vec(prop::sample::select(vec![
+                "好", "写作", "word", "é", "7", "，", "。", "“", "”", "《", "》", "(", ")", "#", "\"",
+                "-", " ", "\n", "`code`", "`a\nb`", "[这里](a)", "&amp;", "😀",
+            ]), 1..10),
+            a in 0usize..30, b in 0usize..30,
+            (style, cmd) in prop::sample::select(vec![
+                (Inline::Bold, Command::Bold),
+                (Inline::Italic, Command::Italic),
+                (Inline::Strike, Command::Strikethrough),
+            ]),
+        ) {
+            let text = parts.concat();
+            let (a, b) = (snap(&text, a), snap(&text, b));
+            if a == b {
+                return Ok(());
+            }
+            // With all of the text, as the page gives it.
+            let run = |text: &str, a, b| {
+                let out = apply(cmd, text, 0, a, b, &[])?;
+                let (range, with) = out.splice(text, 0)?;
+                let mut text = text.to_string();
+                text.replace_range(range, &with);
+                Some((text, out.anchor, out.caret))
+            };
+            if let Some((once, a, b)) = run(&text, a, b) {
+                let spans = of_style(style, styled_spans(&once));
+                let marks = spans.iter().flat_map(Styled::delimiters);
+                prop_assert_eq!(once.len() - text.len(), marks.map(|m| m.len()).sum::<usize>());
+                prop_assert_eq!(run(&once, a, b).map(|(t, ..)| t), Some(text));
             }
         }
 
