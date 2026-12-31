@@ -439,13 +439,13 @@ impl Editor {
         self.buffer.commit_group();
     }
 
+    /// Do what a command has worked out, as one change and one undo step.
     fn apply(&mut self, outcome: &Outcome, cx: &mut Context<Self>) {
-        self.buffer.commit_group();
-        // From the last, so that the offsets of the others still hold.
-        for edit in outcome.edits.iter().rev() {
-            self.splice(edit.range.clone(), &edit.text, cx);
-        }
-        self.buffer.commit_group();
+        let edits = outcome.edits.iter();
+        let edits: Vec<_> = edits.map(|e| (e.range.clone(), e.text.as_str())).collect();
+        let change = self.buffer.replace_all(&edits);
+        debug_assert!(change.is_ok(), "{edits:?}");
+        self.text_changed(change.unwrap_or(TextChange::None), cx);
         self.select(outcome.anchor, outcome.caret);
         self.touched(cx);
     }

@@ -482,6 +482,24 @@ fn paragraphs_are_made_headings_and_quotes(cx: &mut TestAppContext) {
     assert_eq!(state(&e, cx), "---\ntitle|: x\n---\n\n文");
 }
 
+/// For each change the page is read again, so a long list would take long.
+#[gpui::test]
+fn a_command_is_one_change(cx: &mut TestAppContext) {
+    let list = ["- 一项"; 300].join("\n");
+    let (e, cx) = open(&list, cx);
+    let changes = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = changes.clone();
+    let _counting = cx.update(|_, cx| cx.subscribe(&e, move |_, _, _| count.set(count.get() + 1)));
+    cx.dispatch_action(Quote);
+    assert_eq!(changes.get(), 1);
+    assert_eq!(
+        e.read_with(cx, |e, _| e.text().matches("> - ").count()),
+        300
+    );
+    cx.dispatch_action(Undo);
+    assert_eq!(e.read_with(cx, |e, _| e.text()), list);
+}
+
 /// Shift and the arrows go there, with nothing of the next paragraph selected.
 #[gpui::test]
 fn a_selection_up_to_a_paragraph_is_not_in_it(cx: &mut TestAppContext) {

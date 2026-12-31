@@ -43,9 +43,9 @@ pub struct TextEdit {
     pub text: String,
 }
 
-/// What a command does: edits sorted by position and not overlapping, and
-/// the selection afterwards (offsets in the edited text). With no edits,
-/// only the caret moves.
+/// What a command does: edits sorted by position, not overlapping and no two
+/// at one place, and the selection afterwards (offsets in the edited text).
+/// With no edits, only the caret moves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
     pub edits: Vec<TextEdit>,
@@ -762,6 +762,21 @@ fn words_in(region: &str, content: usize, range: Range<usize>) -> Range<usize> {
     start..start + text.trim().len()
 }
 
+/// What puts `open` and `close` around `range`.
+fn around(range: Range<usize>, open: &str, close: &str) -> Vec<TextEdit> {
+    let insert = |at: usize, text: String| TextEdit {
+        range: at..at,
+        text,
+    };
+    match range.is_empty() {
+        true => vec![insert(range.start, format!("{open}{close}"))],
+        false => vec![
+            insert(range.start, open.into()),
+            insert(range.end, close.into()),
+        ],
+    }
+}
+
 /// `words` with all of the inline code that they are in: marks in it would be
 /// code too. Code that goes on in another line than theirs is left as it is.
 fn out_of_code(spans: &[Styled], line: Range<usize>, mut words: Range<usize>) -> Range<usize> {
@@ -817,13 +832,9 @@ fn link(region: &str, base: usize, lines: &[Line], sel: &Range<usize>) -> Option
         }
     }
     let (start, end) = (base + words.start, base + words.end);
-    let insert = |at: usize, text: &str| TextEdit {
-        range: at..at,
-        text: text.into(),
-    };
     let caret = if words.is_empty() { start + 1 } else { end + 3 };
     Some(Outcome {
-        edits: vec![insert(start, "["), insert(end, "]()")],
+        edits: around(start..end, "[", "]()"),
         anchor: caret,
         caret,
     })
@@ -930,15 +941,7 @@ fn toggle_inline(
                 continue;
             }
             let (open, close) = delimiters(style, region.get(seg.clone()).unwrap_or_default());
-            let r = seg.start + base..seg.end + base;
-            edits.push(TextEdit {
-                range: r.start..r.start,
-                text: open,
-            });
-            edits.push(TextEdit {
-                range: r.end..r.end,
-                text: close,
-            });
+            edits.extend(around(seg.start + base..seg.end + base, &open, &close));
         }
     }
     if edits.is_empty() {
