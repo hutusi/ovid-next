@@ -122,9 +122,10 @@ than it is worth. Don't add any without a case from real use; a comment will do.
   left out when only the letter was looked for.
 - What was undone can't be redone after another app's change has been shown.
 - Two new pieces that begin with the same words and get their files in the same
-  moment, as they can after a crash, want the same name. The second one asks, but
-  is not in the list: closing the window shows it. So does a new piece whose first
-  save failed, if another one is given its name before the next.
+  moment, as they can after a crash, want the same name. The second one gets another
+  after a second. If the window is closed just then, it has to be closed again.
+- A page that a link leads to becomes a new piece when its file gets another name
+  and then the old one back.
 - Undo moves what is at the path then, without asking whether it is the same file.
   Most apps save by putting a new file in place of the old one, so it is still the
   piece. If a question has to be answered first, that Undo is used up.

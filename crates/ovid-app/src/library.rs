@@ -298,6 +298,19 @@ impl LibraryView {
         self.open.iter().find(is_it).cloned()
     }
 
+    /// Ovid has put a piece at `path`, the one on `page` if that is open. A page that
+    /// still has the name would take it for its own, changed by another app, and undo
+    /// there would write over it.
+    fn has_come(&self, path: &Path, page: Option<&Entity<PieceView>>, cx: &mut App) {
+        // A link there leads to a file that has a name already.
+        let is_there = |its: &Path| its == path || !path.is_symlink() && is_same(its, path);
+        for open in self.open.iter().filter(|open| Some(*open) != page) {
+            if open.read(cx).path().is_some_and(is_there) {
+                open.update(cx, PieceView::lose_name);
+            }
+        }
+    }
+
     /// Show an empty page, unless there is one already.
     pub fn show_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let shelf = match self.shelves.chosen() {
@@ -614,7 +627,10 @@ fn piece(
     cx: &mut Context<LibraryView>,
 ) -> Entity<PieceView> {
     let piece = cx.new(|cx| PieceView::new(path, Some(home), journal, window, cx));
-    cx.subscribe(&piece, |this, _, _: &Saved, cx| {
+    cx.subscribe(&piece, |this, piece, _: &Saved, cx| {
+        if let Some(path) = piece.read(cx).path().map(Path::to_owned) {
+            this.has_come(&path, Some(&piece), cx);
+        }
         this.remember(cx);
         this.look(cx);
     })

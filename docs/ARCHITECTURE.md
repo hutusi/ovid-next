@@ -114,6 +114,10 @@ they may have unsaved words, and undo still works when the writer comes back.
 After each look every one of them calls `catch_up`, which takes in what another
 app has written if nothing here is unsaved. Otherwise the next save asks.
 
+No two pages lead to one file. When Ovid gives a piece a name that a page still has,
+because the file of that is gone, the page loses it (`LibraryView::has_come`). It is
+a new piece then, and gets a file of its own if there is something to save.
+
 **Moving files** (`library/moving.rs`): renaming a piece, putting it in another
 folder or in the Trash, and undoing any of them are the same thing: a file goes
 from one path to another. The piece is saved first if it is open, because a save

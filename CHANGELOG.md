@@ -52,3 +52,8 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
 - **English and 简体中文**, following the Mac's language.
 - **Length** at the foot of the page: characters in Chinese, words in other
   languages.
+
+### Fixed
+
+- A new piece can have the title of one that you removed in Finder: the list opens
+  the new one, and undo there no longer goes back to the text of the old.

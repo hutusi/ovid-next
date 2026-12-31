@@ -274,7 +274,10 @@ impl LibraryView {
             Ok(to) => {
                 match piece {
                     Some(piece) => piece.update(cx, |piece, cx| piece.moved_to(to.clone(), cx)),
-                    None => self.look(cx),
+                    None => {
+                        self.has_come(&to, None, cx);
+                        self.look(cx);
+                    }
                 }
                 Some(to)
             }

@@ -279,6 +279,49 @@ fn only_the_piece_that_is_meant_goes_to_the_trash(cx: &mut TestAppContext) {
     assert_eq!(on_disk(&new), "新");
 }
 
+/// Or the page would take the other piece for its own, changed by another app, and
+/// undo would write one over the other. A Mac takes é and É for one name.
+#[gpui::test]
+fn a_page_loses_its_name_to_another_piece(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("é.md", "甲"), ("b.md", "乙")]);
+    let (view, cx) = start(&folder, cx);
+    press("甲", cx);
+    cx.simulate_input("我");
+    fs::remove_file(folder.path().join("é.md")).unwrap();
+    in_menu("乙", "rename", cx);
+    answer("É", cx);
+    assert_eq!(files(&folder), ["É.md"]);
+    for _ in 0..2 {
+        cx.dispatch_action(actions::Undo);
+        wait(cx);
+        assert_eq!(page_and_name(&view, cx).0, "甲");
+    }
+    // What is written there now is a new piece.
+    cx.simulate_input("们");
+    wait(cx);
+    assert_eq!(files(&folder), ["É.md", "们甲.md"]);
+    assert_eq!(on_disk(&folder.path().join("É.md")), "乙");
+}
+
+/// So does one that a link leads to.
+#[gpui::test]
+fn a_page_loses_the_name_that_its_link_needs(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("文章/a.md", "甲"), ("文章/b.md", "乙")]);
+    let (link, inside) = (folder.path().join("link.md"), folder.path().join("文章"));
+    std::os::unix::fs::symlink("文章/a.md", &link).unwrap();
+    let (view, cx) = start(&folder, cx);
+    view.update_in(cx, |v, window, cx| v.show_file(&link, window, cx));
+    view.update(cx, |v, cx| v.choose(Shelf::Folder("文章".into()), cx));
+    in_menu("甲", "rename", cx);
+    answer("c", cx);
+    in_menu("乙", "rename", cx);
+    answer("a", cx);
+    cx.dispatch_action(actions::Undo);
+    wait(cx);
+    assert_eq!(on_disk(&inside.join("a.md")), "乙");
+    assert_eq!(on_disk(&inside.join("c.md")), "甲");
+}
+
 #[gpui::test]
 fn a_link_moves_without_its_file(cx: &mut TestAppContext) {
     let folder = folder_with(&[("a.md", "甲"), ("链接/b.md", "乙")]);

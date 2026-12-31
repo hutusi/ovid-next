@@ -334,6 +334,22 @@ impl PieceView {
         cx.emit(Saved);
     }
 
+    /// Another piece has got the name of this one, whose own file is gone. So this is
+    /// a new piece now, and gets a file of its own if there is something to save.
+    pub fn lose_name(&mut self, cx: &mut Context<Self>) {
+        self.finish_save(cx);
+        let Some(place) = self.place.take() else {
+            return;
+        };
+        self.home = place.path.parent().map(Path::to_owned);
+        self.trouble = None;
+        self.keep(cx);
+        if self.editor.read(cx).is_dirty() {
+            self.save_soon(cx);
+        }
+        cx.notify();
+    }
+
     /// Have the file's name say what the first line does, if Ovid has named it.
     fn follow_first_line(&mut self, cx: &Context<Self>) {
         let editor = self.editor.read(cx);
