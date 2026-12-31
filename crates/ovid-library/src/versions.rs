@@ -85,7 +85,7 @@ impl Versions {
             let kept = version.file.metadata().and_then(|file| file.modified());
             kept.is_ok_and(|kept| kept.elapsed().is_ok_and(|ago| ago < EVERY))
         };
-        match self.of(piece).first().is_some_and(is_recent) {
+        match self.of(piece).iter().any(is_recent) {
             true => Ok(()),
             false => self.keep_file(piece, known),
         }
@@ -188,6 +188,19 @@ mod tests {
         let mut all = said(&versions, &to);
         all.sort();
         assert_eq!(all, ["丙", "乙", "甲"], "and what is there already, once");
+    }
+
+    #[test]
+    fn an_older_file_that_comes_back_is_one_of_a_stretch() {
+        let (_folder, piece, versions) = a_piece("甲");
+        age(&piece, ago(30));
+        save(&versions, &piece, "乙");
+        age(&versions.of(&piece)[0].file, ago(11));
+        fs::write(&piece, "以前的").unwrap();
+        age(&piece, ago(120));
+        save(&versions, &piece, "丙");
+        save(&versions, &piece, "丁");
+        assert_eq!(said(&versions, &piece), ["甲", "以前的"]);
     }
 
     #[test]
