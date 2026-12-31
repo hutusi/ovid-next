@@ -2,24 +2,15 @@
 //!
 //! Markdown's marks are left out, whether the page shows them or not. So the
 //! address of a link or a picture isn't found. Where one is there to be read, as in
-//! `<https://a.org>`, it is found, but never changed with the rest.
+//! `<https://a.org>`, it is found, but never replaced.
 
 use crate::editor::{Editor, is_control};
 use crate::page::Page;
 use gpui::Context;
+use ovid_markdown::addresses::addresses;
 use ovid_text::{Buffer, TextChange};
 use regex::{Regex, RegexBuilder};
 use std::ops::Range;
-use std::sync::LazyLock;
-
-/// Where something leads: a name for an address, where it is given and where it is
-/// used, a web address, and what a tag of HTML has. Other letters than those of
-/// English end an address, because Chinese goes on after it without a space. There is
-/// no `\b` in it, which would make all of it slow on Chinese text.
-static ADDRESS: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    let address = r#"^ {0,3}\[[^\]^][^\]]*\]:.*|\]\[[^\]]+\]|https?://[!-~]+|(?:src|href)="[^"]*""#;
-    Regex::new(address).ok()
-});
 
 /// What is looked for, while something is.
 pub(crate) struct Search {
@@ -34,16 +25,15 @@ pub(crate) struct Search {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Found {
     pub range: Range<usize>,
-    /// It can be replaced: there is no mark in the middle, such as where something
-    /// bold ends, and it isn't in an address.
-    is_plain: bool,
+    /// There is no mark in the middle of it, such as where something bold ends.
+    is_whole: bool,
 }
 
 impl Found {
-    /// What is selected of it. If it can't be replaced that is only where it begins, so
-    /// that nobody writes over a mark which the page may hide.
+    /// What is selected of it. If there is a mark in it that is only where it begins,
+    /// so that nobody writes over what the page may hide.
     fn selection(&self) -> Range<usize> {
-        match self.is_plain {
+        match self.is_whole {
             true => self.range.clone(),
             false => self.range.start..self.range.start,
         }
@@ -93,20 +83,30 @@ impl Search {
                 };
                 start + marks.iter().fold(at, skip)
             };
-            let addresses = ADDRESS.iter().flat_map(|address| address.find_iter(&text));
-            let addresses: Vec<_> = addresses.map(|address| address.range()).collect();
             for words in words.find_iter(&text) {
                 let range = place(words.start())..place(words.end() - 1) + 1;
                 // Half of a letter with an accent, or of an emoji, isn't it.
                 let is_half = |at| !buffer.is_grapheme_boundary(at);
                 if !is_half(range.start) && !is_half(range.end) {
-                    let leads =
-                        |at: &Range<usize>| at.start < words.end() && words.start() < at.end;
-                    let is_plain = range.len() == words.len() && !addresses.iter().any(leads);
-                    self.found.push(Found { range, is_plain });
+                    let is_whole = range.len() == words.len();
+                    self.found.push(Found { range, is_whole });
                 }
             }
         }
+    }
+
+    /// Those of the places found that can be replaced: there is no mark in them, and
+    /// they aren't part of an address. All of the piece is asked, because the name of
+    /// one can be far from where it is given.
+    fn replaceable(&self, buffer: &Buffer) -> Vec<Range<usize>> {
+        let addresses = addresses(&buffer.text());
+        let is_word = |found: &Range<usize>| {
+            let mut addresses = addresses.iter();
+            !addresses.any(|at| at.start < found.end && found.start < at.end)
+        };
+        let whole = self.found.iter().filter(|found| found.is_whole);
+        let whole = whole.map(|found| found.range.clone());
+        whole.filter(is_word).collect()
     }
 }
 
@@ -141,6 +141,11 @@ impl Editor {
             .filter(|(at, _)| selection.contains(&(start + at)) && is_read(at));
         let words: String = words.map(|(_, c)| c).collect();
         Some(words).filter(|words| !words.is_empty())
+    }
+
+    fn replaceable(&self) -> Vec<Range<usize>> {
+        let search = self.search.as_ref();
+        search.map_or(vec![], |search| search.replaceable(&self.buffer))
     }
 
     fn all_found(&self) -> &[Found] {
@@ -203,13 +208,13 @@ impl Editor {
         if self.is_composing() {
             return false;
         }
-        let here = self.at_found().and_then(|at| self.all_found().get(at));
-        let Some(found) = here.filter(|found| found.is_plain).cloned() else {
+        let here = self.found_here();
+        let Some(here) = here.filter(|here| self.replaceable().contains(here)) else {
             self.go_to_next(cx);
             return false;
         };
         // As with a paste, nothing that can't be typed.
-        self.replace(found.range, &with.replace(is_control, ""), cx);
+        self.replace(here, &with.replace(is_control, ""), cx);
         self.go_to_found(cx);
         true
     }
@@ -221,8 +226,8 @@ impl Editor {
             return false;
         }
         let with = with.replace(is_control, "");
-        let plain = self.all_found().iter().filter(|found| found.is_plain);
-        let edits: Vec<_> = plain.map(|found| (found.range.clone(), &*with)).collect();
+        let replaceable = self.replaceable().into_iter();
+        let edits: Vec<_> = replaceable.map(|found| (found, &*with)).collect();
         let (before, mut caret) = (self.buffer.revision(), [self.selection().start]);
         let change = self.buffer.replace_all(&edits);
         debug_assert!(change.is_ok(), "{edits:?}");
@@ -258,18 +263,19 @@ mod tests {
             "[",
             "](写作)",
             "![写](写)",
-            "[写][写] ",
-            "![写][写] ",
-            "\n\n[写]: https://写.org \"写\"\n\n",
-            "\n\n[作]: 写.md\n\n",
-            "<https://a.org/W>",
-            "https://a.org/W ",
+            "[写]",
+            "[写][写]",
+            "![作][]",
+            "[](写作)",
+            "\n[写]: https://写.org \"写\"\n",
+            "\n[作]: 写.md\n",
+            "<https://a.org/写>",
             "#写 ",
             "# ",
             "> ",
             "- ",
             "&amp;",
-            "\\*",
+            "\\",
             "<b>",
             "| ",
             "|-|\n",
@@ -285,16 +291,12 @@ mod tests {
         prop::collection::vec(part, 0..24).prop_map(|parts| parts.concat())
     }
 
-    /// Where the links and pictures in `text` lead. A link without words is there to
-    /// be read as it is.
-    fn addresses(text: &str) -> Vec<String> {
+    /// Where the links and pictures in `text` lead.
+    fn destinations(text: &str) -> Vec<String> {
         let all = decorate(text, 0);
-        let has_words = |at: &Range<usize>| !text.get(at.clone()).unwrap().starts_with("[](");
-        let links = all.links.into_iter().filter(|link| has_words(&link.range));
-        let links = links.map(|link| link.dest);
-        links
-            .chain(all.images.into_iter().map(|i| i.dest))
-            .collect()
+        let links = all.links.into_iter().map(|link| link.dest);
+        let images = all.images.into_iter().map(|image| image.dest);
+        links.chain(images).collect()
     }
 
     proptest! {
@@ -308,13 +310,13 @@ mod tests {
             let mut buffer = Buffer::open(text.as_bytes()).unwrap();
             let mut search = Search::new(words);
             search.look(&buffer, &mut Page::new(&buffer));
-            let plain = || search.found.iter().filter(|found| found.is_plain);
-            for found in plain() {
-                prop_assert_eq!(buffer.slice(found.range.clone()), Some(words.to_owned()));
+            let replaceable = search.replaceable(&buffer);
+            for found in &replaceable {
+                prop_assert_eq!(buffer.slice(found.clone()), Some(words.to_owned()));
             }
-            let edits: Vec<_> = plain().map(|found| (found.range.clone(), "画")).collect();
+            let edits: Vec<_> = replaceable.into_iter().map(|found| (found, "画")).collect();
             buffer.replace_all(&edits).unwrap();
-            prop_assert_eq!(addresses(&buffer.text()), addresses(&text));
+            prop_assert_eq!(destinations(&buffer.text()), destinations(&text));
             buffer.undo();
             prop_assert_eq!(buffer.text(), text);
         }

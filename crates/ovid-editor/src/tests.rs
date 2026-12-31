@@ -890,6 +890,12 @@ fn no_address_is_changed(cx: &mut TestAppContext) {
         e.update(cx, |e, cx| e.replace_found("新", cx));
     }
     assert_eq!(e.read_with(cx, |e, _| e.text()), left);
+    // Another name would lead to another place.
+    let (e, cx) = open("Rust和[Rust]\n\n[Rust]: a.md\n[Go]: b.md", cx);
+    look_for(&e, "rust", cx);
+    e.update(cx, |e, cx| e.replace_all_found("Go", cx));
+    let text = e.read_with(cx, |e, _| e.text());
+    assert_eq!(text, "Go和[Rust]\n\n[Rust]: a.md\n[Go]: b.md");
 }
 
 #[gpui::test]

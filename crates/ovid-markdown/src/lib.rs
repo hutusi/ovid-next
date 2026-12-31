@@ -1,6 +1,7 @@
 //! Dialect parser wrapper and top-level block index.
 //! Ranges are byte offsets into the text; the text is never re-serialized.
 
+pub mod addresses;
 pub mod alerts;
 pub mod commands;
 pub mod continuation;

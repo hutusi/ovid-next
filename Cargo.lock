@@ -5082,6 +5082,7 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "pulldown-cmark",
+ "regex",
 ]
 
 [[package]]
