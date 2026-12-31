@@ -5,6 +5,7 @@
 //! called by when the piece was like that. So they can be found without Ovid.
 
 use crate::file::{self, Version};
+use crate::name::is_one;
 use jiff::{Timestamp, tz::TimeZone};
 use std::fs;
 use std::io::{self, Write as _};
@@ -55,13 +56,13 @@ impl Versions {
 
     /// Keep `text`, which `piece` said at `when`.
     pub fn keep(&self, piece: &Path, text: &[u8], when: SystemTime) -> io::Result<()> {
-        let when = Timestamp::try_from(when).map_err(io::Error::other)?;
-        let name = when.to_zoned_datetime(TimeZone::system()).strftime(NAME);
         let folder = self.folder(piece);
         fs::create_dir_all(&folder)?;
+        let is_this = |file: &Path| fs::read(file).is_ok_and(|there| there == text);
+        let file = place(&folder, when, is_this)?;
         let mut new = NamedTempFile::new_in(&folder)?;
         new.write_all(text)?;
-        new.persist(folder.join(format!("{name}.md")))?;
+        new.persist(file)?;
         Ok(())
     }
 
@@ -96,10 +97,24 @@ impl Versions {
         let folder = self.folder(to);
         for version in self.of(from) {
             fs::create_dir_all(&folder)?;
-            let name = version.file.file_name().unwrap_or_default();
-            fs::rename(&version.file, folder.join(name))?;
+            let is_this = |file: &Path| is_one(file, &version.file);
+            fs::rename(&version.file, place(&folder, version.when, is_this)?)?;
         }
         Ok(())
+    }
+}
+
+/// Where in `folder` a version from `when` can be, or is already. Files that were
+/// unpacked together are all from one moment, so it may have to be a little later.
+fn place(folder: &Path, when: SystemTime, is_this: impl Fn(&Path) -> bool) -> io::Result<PathBuf> {
+    let mut when = Timestamp::try_from(when).map_err(io::Error::other)?;
+    loop {
+        let name = when.to_zoned_datetime(TimeZone::system()).strftime(NAME);
+        let file = folder.join(format!("{name}.md"));
+        if !file.exists() || is_this(&file) {
+            return Ok(file);
+        }
+        when += Duration::from_millis(1);
     }
 }
 
@@ -157,6 +172,22 @@ mod tests {
         age(&piece, ago(5));
         save(&versions, &piece, "明天");
         assert_eq!(said(&versions, &piece), ["昨天，今天", "昨天"]);
+    }
+
+    /// Files that are unpacked together, or on some disks, are all from one moment.
+    #[test]
+    fn versions_from_one_moment_are_all_kept() {
+        let (folder, piece, versions) = a_piece("");
+        let to = folder.path().join("别处.md");
+        let when = ago(30);
+        for text in ["甲", "乙", "甲"] {
+            versions.keep(&piece, text.as_bytes(), when).unwrap();
+        }
+        versions.keep(&to, "丙".as_bytes(), when).unwrap();
+        versions.move_along(&piece, &to).unwrap();
+        let mut all = said(&versions, &to);
+        all.sort();
+        assert_eq!(all, ["丙", "乙", "甲"], "and what is there already, once");
     }
 
     #[test]
