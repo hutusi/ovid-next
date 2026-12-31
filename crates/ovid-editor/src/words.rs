@@ -1,4 +1,5 @@
-//! Words, for double-click and for moving with Option and the arrow keys.
+//! Words, for double-click, for moving with Option and the arrow keys, and for telling
+//! two versions apart.
 //!
 //! Chinese has no spaces between words, so a run of characters is divided
 //! with Unicode's dictionary. It is a small one (文件夹 is 文件 and 夹 to it);
@@ -26,6 +27,12 @@ fn pieces(line: &str) -> Vec<(Range<usize>, bool)> {
         }
     }
     out
+}
+
+/// All of `text`, divided into words and what is between them.
+pub fn divide(text: &str) -> Vec<&str> {
+    let pieces = pieces(text).into_iter();
+    pieces.filter_map(|(range, _)| text.get(range)).collect()
 }
 
 /// What a double-click at `offset` selects: the word there, or the space

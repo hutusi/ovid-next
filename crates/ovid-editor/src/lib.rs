@@ -5,6 +5,7 @@
 //! file that is opened and saved is the same file.
 //!
 //! - `script`, `breaks`, `words`: rules for mixed Chinese and Latin text.
+//! - `compare`: what is different between two versions.
 //! - `line`: one line, shaped and wrapped.
 //! - `page`: what each line is and how tall.
 //! - `editor`: the selection, editing and scrolling.
@@ -12,6 +13,7 @@
 //! - `element`: drawing, and the mouse.
 
 mod breaks;
+mod compare;
 mod editor;
 mod element;
 mod input;
@@ -23,5 +25,6 @@ mod style;
 mod tests;
 mod words;
 
+pub use compare::Comparison;
 pub use editor::{Editor, EditorEvent, actions, key_bindings};
 pub use style::{Colors, Fonts, LineKind, PageStyle};

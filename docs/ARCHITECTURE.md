@@ -43,6 +43,7 @@ things the app doesn't use yet: `alerts`, `format` and `outline`.
 | `breaks.rs` | Where a line divides into rows |
 | `script.rs` | Which font each character takes |
 | `words.rs` | Where words begin and end, in Chinese too |
+| `compare.rs` | What differs between two versions, as one text |
 | `element.rs` | Painting, and the mouse |
 
 ## Words used in the code
@@ -84,6 +85,11 @@ only place that converts.
 4. `element.rs` paints. It also keeps where the selected rows are, for the buttons
    beside them: `format.rs` in `ovid-app` is laid out after the page, in the same
    frame.
+
+A page can also show what differs between two versions (`Editor::comparing`). It is
+the same page, on a text with both in it: `Comparison` says which parts only one of
+them has, and those are struck out or have a ground. Marks that have changed show.
+Nothing can be written there, because that text is no piece.
 
 Lines that are not on screen are not laid out. The scroll position is a line and
 a distance from its top, so an edit further up doesn't move what is being read.

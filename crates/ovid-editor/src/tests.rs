@@ -1,5 +1,6 @@
 //! The editor as a writer uses it: keys and input methods in, text out.
 
+use crate::compare::Comparison;
 use crate::editor::{Editor, Unit, actions::*, key_bindings};
 use crate::style::PageStyle;
 use gpui::{
@@ -734,4 +735,39 @@ fn a_paragraph_is_all_that_belongs_together(cx: &mut TestAppContext) {
     assert_eq!(at("b", "b"), 7..=11);
     assert_eq!(at("末", "末"), 13..=13);
     assert_eq!(at("二", "甲"), 1..=6);
+}
+
+#[gpui::test]
+fn a_comparison_is_only_to_be_read(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.bind_keys(key_bindings()));
+    let same = "一段话。\n\n".repeat(60);
+    let compared = Comparison::of(&format!("{same}旧的结尾"), &format!("{same}新的结尾"));
+    let (at, text) = (compared.removed[0].start, compared.text.clone());
+    let (e, cx) = cx.add_window_view(|window, cx| {
+        let editor = Editor::comparing(compared, PageStyle::default(), cx);
+        window.focus(&editor.focus_handle(cx), cx);
+        editor
+    });
+    cx.run_until_parked();
+    // It begins where the first change is, which is one row of added words.
+    e.read_with(cx, |e, _| assert_eq!(e.added.len(), 1));
+
+    cx.simulate_input("字");
+    cx.simulate_keystrokes("backspace enter cmd-b cmd-a cmd-x cmd-v cmd-z");
+    assert_eq!(e.read_with(cx, |e, _| e.text()), text);
+    e.update(cx, |e, cx| e.select_range(at..at + "旧的".len(), cx));
+    cx.simulate_keystrokes("cmd-c");
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some("旧的"));
+}
+
+#[gpui::test]
+fn a_comparison_shows_no_marks_that_stayed(cx: &mut TestAppContext) {
+    let compared = Comparison::of("写 **旧的** 下", "写 **新的** 下");
+    let window = cx.add_window(|_, cx| Editor::comparing(compared, PageStyle::default(), cx));
+    let spec = window.update(cx, |e, _, _| {
+        let focus = e.focus_state();
+        e.page.spec(&e.buffer, &focus, 0, 600.0)
+    });
+    assert_eq!(spec.unwrap().hidden.len(), 2);
 }
