@@ -5,7 +5,7 @@ use crate::style::{LineKind, PageStyle};
 use crate::{element::EditorElement, words};
 use actions::*;
 use gpui::{
-    App, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement,
+    App, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement,
     IntoElement, KeyBinding, ParentElement, Pixels, Point, Render, SharedString, Styled, Task,
     Window, WindowTextSystem, div,
 };
@@ -58,6 +58,9 @@ pub mod actions {
             Paste,
             Bold,
             Italic,
+            Link,
+            Heading,
+            Quote,
         ]
     );
 }
@@ -114,6 +117,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("cmd-v", Paste, on),
         KeyBinding::new("cmd-b", Bold, on),
         KeyBinding::new("cmd-i", Italic, on),
+        KeyBinding::new("cmd-k", Link, on),
     ]
 }
 
@@ -171,6 +175,8 @@ pub struct Editor {
     pub(crate) follow: bool,
     /// What the mouse pressed on, while it is down.
     pub(crate) drag: Option<(Range<usize>, Unit)>,
+    /// The rows of the selection that are in view, where they are drawn.
+    pub(crate) selected: Vec<Bounds<Pixels>>,
     pub(crate) caret_on: bool,
     pub(crate) placeholder: Option<SharedString>,
     blink: Option<Task<()>>,
@@ -231,6 +237,7 @@ impl Editor {
             view: View::default(),
             follow: false,
             drag: None,
+            selected: vec![],
             caret_on: true,
             placeholder: None,
             blink: None,
@@ -313,6 +320,21 @@ impl Editor {
 
     pub fn selection(&self) -> Range<usize> {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
+    }
+
+    /// The first and the last row in view of the words that are selected, once
+    /// the page is drawn. None as long as the mouse is still selecting them,
+    /// or if they are code or the like, where marks would be part of it.
+    pub fn selected_words(&mut self, window: &Window) -> Option<[Bounds<Pixels>; 2]> {
+        let line = self.buffer.line_of(self.selection().start);
+        let kind = self.page.kind(&self.buffer, line);
+        let is_prose = !matches!(
+            kind,
+            LineKind::Code | LineKind::Source | LineKind::FrontMatter
+        );
+        let is_done = self.drag.is_none() && !self.is_composing();
+        let rows = [*self.selected.first()?, *self.selected.last()?];
+        (is_prose && is_done && self.focus.is_focused(window)).then_some(rows)
     }
 
     /// Put the caret at `offset`, or as near as a caret can be.
@@ -685,14 +707,31 @@ impl Editor {
         self.format(Command::Italic, cx);
     }
 
+    fn link(&mut self, _: &Link, _: &mut Window, cx: &mut Context<Self>) {
+        self.format(Command::Link, cx);
+    }
+
+    fn heading(&mut self, _: &Heading, _: &mut Window, cx: &mut Context<Self>) {
+        // The first level is the title's.
+        self.format(Command::Heading(2), cx);
+    }
+
+    fn quote(&mut self, _: &Quote, _: &mut Window, cx: &mut Context<Self>) {
+        // Front matter is only that with nothing before it.
+        let line = self.buffer.line_of(self.selection().start);
+        if self.page.kind(&self.buffer, line) != LineKind::FrontMatter {
+            self.format(Command::Blockquote, cx);
+        }
+    }
+
     fn format(&mut self, command: Command, cx: &mut Context<Self>) {
         let sel = self.selection();
         let lines = self.buffer.line_of(sel.start)..=self.buffer.line_of(sel.end);
         let range = self.page.whole_blocks(&self.buffer, &lines);
-        // Marks inside code would be part of the code.
-        let literal = match command.is_inline() {
-            true => self.page.literal_lines(&self.buffer, lines),
-            false => vec![],
+        // Marks inside code would be part of the code. A quote is around it.
+        let literal = match command {
+            Command::Blockquote => vec![],
+            _ => self.page.literal_lines(&self.buffer, lines),
         };
         let Some(region) = self.buffer.slice(range.clone()) else {
             return;
@@ -1139,6 +1178,9 @@ impl Render for Editor {
             .on_action(Self::command(Self::paste, cx))
             .on_action(Self::command(Self::bold, cx))
             .on_action(Self::command(Self::italic, cx))
+            .on_action(Self::command(Self::link, cx))
+            .on_action(Self::command(Self::heading, cx))
+            .on_action(Self::command(Self::quote, cx))
             .child(EditorElement::new(cx.entity()))
     }
 }

@@ -9,7 +9,7 @@
 //! selection goes afterwards.
 
 use crate::dialect_options;
-use pulldown_cmark::{Event, Parser, Tag};
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use std::ops::Range;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,28 +19,20 @@ pub enum Command {
     Strikethrough,
     InlineCode,
     ClearFormatting,
-    /// Set the heading level of the selected lines; 0 makes them paragraphs.
+    /// Make the words a link, with the caret where its address goes. If they
+    /// are in one, select its address.
+    Link,
+    /// Give the selected lines this heading level, or make them paragraphs if
+    /// it is 0 or they all have it.
     Heading(u8),
+    /// Quote all of `region`, or take the marks away if all of it is quoted.
+    /// Only a part of a paragraph or of code would fall out of it.
     Blockquote,
     BulletedList,
     NumberedList,
     TaskList,
     Indent,
     Outdent,
-}
-
-impl Command {
-    /// Inline commands do nothing inside a code block, where markup is text.
-    pub fn is_inline(self) -> bool {
-        matches!(
-            self,
-            Command::Bold
-                | Command::Italic
-                | Command::Strikethrough
-                | Command::InlineCode
-                | Command::ClearFormatting
-        )
-    }
 }
 
 /// Replace `range` (Document offsets) with `text`.
@@ -119,9 +111,13 @@ pub fn apply(
         Command::InlineCode => {
             return toggle_inline(Inline::Code, region, base, &lines, &sel, caret)
         }
+        Command::Link => return link(region, base, &lines, &sel),
         Command::ClearFormatting => clear_formatting(region, base, &sel),
         Command::Heading(level) => set_heading(&lines, level.min(6)),
-        Command::Blockquote => toggle_quote(&lines),
+        Command::Blockquote => {
+            let all = base..base + region.len();
+            toggle_quote(&self::lines(region, base, &all))
+        }
         Command::BulletedList => toggle_list(&lines, ListKind::Bullet),
         Command::NumberedList => toggle_list(&lines, ListKind::Numbered),
         Command::TaskList => toggle_list(&lines, ListKind::Task),
@@ -320,6 +316,14 @@ pub(crate) fn span<'a, 'b>(lines: &'b [Line<'a>]) -> &'b [Line<'a>] {
 }
 
 fn set_heading(lines: &[Line], level: u8) -> Vec<TextEdit> {
+    let has_it = |l: &Line| {
+        let marks = anatomy(l.text).heading.and_then(|h| l.text.get(h));
+        marks.is_some_and(|m| m.trim_end().len() == level as usize)
+    };
+    let level = match lines.iter().filter(|l| !l.is_blank()).all(has_it) {
+        true => 0,
+        false => level,
+    };
     let want = if level == 0 {
         String::new()
     } else {
@@ -748,6 +752,65 @@ fn step_over_end(
     Some(outcome(edits, to))
 }
 
+/// The part of `range` from `content` on, without the spaces around it
+/// (region offsets).
+fn words_in(region: &str, content: usize, range: Range<usize>) -> Range<usize> {
+    let start = range.start.max(content);
+    let text = region.get(start..range.end).unwrap_or_default();
+    let start = start + text.len() - text.trim_start().len();
+    start..start + text.trim().len()
+}
+
+fn link(region: &str, base: usize, lines: &[Line], sel: &Range<usize>) -> Option<Outcome> {
+    // The words of a link are in one block, and here in one line of it.
+    let [line] = lines else { return None };
+    let content = line.start - base + anatomy(line.text).content;
+    let mut words = words_in(
+        region,
+        content,
+        sel.start - base..sel.end.min(line.end()) - base,
+    );
+    // The link that is open, and the end of what is in it so far.
+    let mut open: Option<(Range<usize>, usize)> = None;
+    for (event, r) in Parser::new_ext(region, dialect_options()).into_offset_iter() {
+        match (event, &mut open) {
+            (Event::Start(Tag::Link { .. }), _) => open = Some((r.clone(), r.start + 1)),
+            (Event::End(TagEnd::Link), Some((link, end))) => {
+                if link.start < words.end && words.start < link.end {
+                    let address = region.get(*end..link.end)?;
+                    let address = address.strip_prefix("](")?.strip_suffix(')')?;
+                    let start = base + *end + 2;
+                    return Some(Outcome {
+                        edits: vec![],
+                        anchor: start,
+                        caret: start + address.len(),
+                    });
+                }
+                open = None;
+            }
+            (_, Some((_, end))) => *end = r.end.max(*end),
+            _ => {}
+        }
+    }
+    // One doesn't see whether the marks around the words are selected.
+    for span in styled_spans(region) {
+        if words.start <= span.inner.start && span.inner.end <= words.end {
+            words = words.start.min(span.outer.start)..words.end.max(span.outer.end);
+        }
+    }
+    let (start, end) = (base + words.start, base + words.end);
+    let insert = |at: usize, text: &str| TextEdit {
+        range: at..at,
+        text: text.into(),
+    };
+    let caret = if words.is_empty() { start + 1 } else { end + 3 };
+    Some(Outcome {
+        edits: vec![insert(start, "["), insert(end, "]()")],
+        anchor: caret,
+        caret,
+    })
+}
+
 fn toggle_inline(
     style: Inline,
     region: &str,
@@ -795,15 +858,9 @@ fn toggle_inline(
         } else {
             (sel.start.max(l.start) - base, sel.end.min(l.end()) - base)
         };
-        let s = s.max(ls + a.content);
-        let e = e.max(s);
-        let text = region.get(s..e).unwrap_or_default();
-        let (s, e) = (
-            s + text.len() - text.trim_start().len(),
-            e - (text.len() - text.trim_end().len()),
-        );
-        if s < e || (empty && s == e) {
-            segs.push(s..e.max(s));
+        let words = words_in(region, ls + a.content, s..e);
+        if empty || !words.is_empty() {
+            segs.push(words);
         }
     }
     let seg0 = segs.first().cloned()?;
@@ -1004,6 +1061,45 @@ mod tests {
     }
 
     #[test]
+    fn a_link_waits_for_its_address() {
+        for (before, after) in [
+            ("我想{先写}下来", "我想[先写](|)下来"),
+            ("a {word }b", "a [word](|) b"),
+            ("{## Title}", "## [Title](|)"),
+            ("- |x", "- [|]()x"),
+            // The marks go along, whichever of them are selected.
+            ("更愿意**{先写}**。", "更愿意[**先写**](|)。"),
+            ("更愿意{**先写}**。", "更愿意[**先写**](|)。"),
+            ("更愿意***{先写***}。", "更愿意[***先写***](|)。"),
+            ("看{`code`}", "看[`code`](|)"),
+            ("**更愿意{先写}**", "**更愿意[先写](|)**"),
+            // One that is there already.
+            ("看[这{里}](https://a.b)。", "看[这里]({https://a.b})。"),
+            ("看[**这|里**](a \"b\")。", "看[**这里**]({a \"b\"})。"),
+            ("看[这里](|)。", "看[这里](|)。"),
+            // Not across paragraphs, nor where the address is elsewhere.
+            ("{a\n\nb}", "{a\n\nb}"),
+            ("<https://{a}.b>", "<https://{a}.b>"),
+        ] {
+            assert_eq!(run(Command::Link, before), after, "{before}");
+        }
+    }
+
+    #[test]
+    fn a_quote_is_all_of_its_blocks() {
+        let text = "a\nb\n\n```\nc\n```";
+        let quoted = "> a\n> b\n>\n> ```\n> c\n> ```";
+        for (from, to) in [(text, quoted), (quoted, text)] {
+            let at = from.find('b').unwrap();
+            let out = apply(Command::Blockquote, from, 0, at, at + 1, &[]).unwrap();
+            let (range, with) = out.splice(from, 0).unwrap();
+            let mut now = from.to_string();
+            now.replace_range(range, &with);
+            assert_eq!(now, to);
+        }
+    }
+
+    #[test]
     fn bold_wraps_and_unwraps() {
         assert_eq!(run(Command::Bold, "a {word} b"), "a **{word}** b");
         assert_eq!(run(Command::Bold, "a **{word}** b"), "a {word} b");
@@ -1176,7 +1272,9 @@ mod tests {
         assert_eq!(run(Command::Heading(2), "Ti|tle"), "## Ti|tle");
         assert_eq!(run(Command::Heading(3), "#  Ti|tle"), "###  Ti|tle");
         assert_eq!(run(Command::Heading(0), "## Ti|tle"), "Ti|tle");
-        assert_eq!(run(Command::Heading(2), "## Ti|tle"), "## Ti|tle");
+        assert_eq!(run(Command::Heading(2), "## Ti|tle"), "Ti|tle");
+        assert_eq!(run(Command::Heading(2), "> ## Ti|tle"), "> Ti|tle");
+        assert_eq!(run(Command::Heading(2), "{## a\n\nb}"), "{## a\n\n## b}");
         assert_eq!(run(Command::Heading(1), "- it|em"), "- # it|em");
         assert_eq!(run(Command::Heading(1), "> |"), "> # |");
         assert_eq!(run(Command::Heading(1), "|"), "|");
@@ -1400,6 +1498,7 @@ mod tests {
             a in 0usize..60, b in 0usize..60,
             cmd in prop::sample::select(vec![
                 Command::Bold, Command::Italic, Command::Strikethrough, Command::InlineCode,
+                Command::Heading(2),
                 Command::Blockquote, Command::BulletedList, Command::NumberedList,
                 Command::TaskList,
             ]),
@@ -1418,7 +1517,8 @@ mod tests {
             // At the end of a word, the second one leaves the style.
             let leaves = anchor == caret
                 && !text[caret..].chars().next().is_some_and(is_word)
-                && cmd.is_inline();
+                && !matches!(cmd, Command::Heading(_) | Command::Blockquote
+                    | Command::BulletedList | Command::NumberedList | Command::TaskList);
             // Inline toggles must select something on the line they touch.
             if let Some((once, a1, c1)) = run_on(cmd, &text, anchor, caret) {
                 let (twice, _, _) = run_on(cmd, &once, a1, c1).expect("second toggle");
