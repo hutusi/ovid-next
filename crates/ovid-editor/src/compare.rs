@@ -60,12 +60,18 @@ impl Comparison {
 
     /// Whether something in `range` is only in one of them.
     pub fn is_changed(&self, range: &Range<usize>) -> bool {
-        let touches = |list: &[Range<usize>]| {
-            let next = list.partition_point(|r| r.end <= range.start);
-            list.get(next).is_some_and(|r| r.start < range.end)
-        };
-        touches(&self.removed) || touches(&self.added)
+        [&self.removed, &self.added]
+            .iter()
+            .any(|list| !touching(list, range).is_empty())
     }
+}
+
+/// Those of `ranges` that are in `here`, at least in part. There can be thousands on
+/// a page, and they are in order.
+pub(crate) fn touching<'a>(ranges: &'a [Range<usize>], here: &Range<usize>) -> &'a [Range<usize>] {
+    let from = ranges.partition_point(|r| r.end <= here.start);
+    let to = ranges.partition_point(|r| r.start < here.end);
+    ranges.get(from..to).unwrap_or_default()
 }
 
 /// The lines of `text`, each with the blank ones after it. Those are all alike, and

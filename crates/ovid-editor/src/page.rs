@@ -3,7 +3,7 @@
 //! Everything here is worked out from the text on demand and kept until the
 //! text changes; laid-out lines are kept for as long as they are in use.
 
-use crate::compare::Comparison;
+use crate::compare::{Comparison, touching};
 use crate::line::{LaidLine, LineSpec, Look, heading_prefix, prefix};
 use crate::style::{LineKind, PageStyle};
 use gpui::WindowTextSystem;
@@ -359,7 +359,8 @@ impl Page {
         if kind == LineKind::Blank {
             return spec;
         }
-        let removed = compared.removed.iter().filter_map(|r| within(r, &here));
+        let removed = touching(&compared.removed, &here).iter();
+        let removed = removed.filter_map(|r| within(r, &here));
         spec.looks.extend(removed.map(|r| (r, Look::REMOVED)));
         if let Some((block, d)) = self.decorated(buffer, line) {
             let moved = |r: &Range<usize>| r.start - d.base + block..r.end - d.base + block;

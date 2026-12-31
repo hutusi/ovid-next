@@ -1,5 +1,6 @@
 //! Drawing the page, and the mouse.
 
+use crate::compare::touching;
 use crate::editor::{Editor, Unit, View};
 use crate::line::LaidLine;
 use crate::script::{self, Script};
@@ -160,7 +161,9 @@ impl Element for EditorElement {
             }
             e.page.end_frame();
             e.selected = e.rows(&e.selection(), &lines, true);
-            let added = e.page.compared.added.iter();
+            let end = lines.last().map_or(0, |last| e.buffer.line_end(last.line));
+            let seen = e.buffer.line_start(e.top.line)..end;
+            let added = touching(&e.page.compared.added, &seen).iter();
             e.added = added.flat_map(|r| e.rows(r, &lines, false)).collect();
             lines
         });
