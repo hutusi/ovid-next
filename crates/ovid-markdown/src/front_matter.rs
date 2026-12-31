@@ -59,23 +59,26 @@ pub struct FrontMatter {
     pub close: Range<usize>,
 }
 
-/// What `front`, the text of some Front Matter, has after `key`: the rest of that
-/// line, and the lines below it.
-pub(crate) fn after_key<'a>(front: &'a str, kind: FrontMatterKind, key: &str) -> Option<&'a str> {
+/// Where the names of the fields are in `front`, the text of some Front Matter: all that
+/// a line has before its first `:`, or before its first `=` in TOML.
+pub(crate) fn names(front: &str, kind: FrontMatterKind) -> impl Iterator<Item = Range<usize>> + '_ {
     let mark = match kind {
         FrontMatterKind::Yaml => ':',
         FrontMatterKind::Toml => '=',
     };
     let mut start = 0;
-    for line in front.split_inclusive('\n') {
-        match line.split_once(mark) {
-            Some((name, _)) if name.trim_end() == key => {
-                return front.get(start + name.len() + 1..);
-            }
-            _ => start += line.len(),
-        }
-    }
-    None
+    front.split_inclusive('\n').filter_map(move |line| {
+        let name = line.find(mark).map(|end| start..start + end);
+        start += line.len();
+        name
+    })
+}
+
+/// What `front` has after `key`: the rest of that line, and the lines below it.
+pub(crate) fn after_key<'a>(front: &'a str, kind: FrontMatterKind, key: &str) -> Option<&'a str> {
+    let is_key = |name: &Range<usize>| front.get(name.clone()).map(str::trim_end) == Some(key);
+    let name = names(front, kind).find(is_key)?;
+    front.get(name.end + 1..)
 }
 
 /// The options that make pulldown-cmark read Front Matter. Never part of

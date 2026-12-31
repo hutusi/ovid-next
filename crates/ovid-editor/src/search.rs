@@ -272,6 +272,7 @@ mod tests {
             "\n[作]: 写.md\n",
             "<https://a.org/写>",
             "https://a.org/O'写 ",
+            "https://a.org/🍎/?a=*写 ",
             "#写 ",
             "# ",
             "> ",
@@ -298,8 +299,9 @@ mod tests {
         let all = decorate(text, 0);
         let links = all.links.into_iter().map(|link| link.dest);
         let images = all.images.into_iter().map(|image| image.dest);
-        let others = text.matches("https://a.org/O'写").map(str::to_owned);
-        links.chain(images).chain(others).collect()
+        let web = ["https://a.org/O'写", "https://a.org/🍎/?a=*写"];
+        let web = web.into_iter().flat_map(|web| text.matches(web));
+        links.chain(images).chain(web.map(str::to_owned)).collect()
     }
 
     proptest! {

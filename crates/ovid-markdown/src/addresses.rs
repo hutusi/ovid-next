@@ -1,6 +1,7 @@
-//! Which parts of a piece aren't words: they say where something leads, or what it is.
+//! Which parts of a piece say where something leads, or what it is, and aren't words.
 
-use crate::{dialect_options, front_matter};
+use crate::dialect_options;
+use crate::front_matter::{front_matter, names};
 use pulldown_cmark::{Event, LinkType, Parser, Tag, TagEnd};
 use regex::Regex;
 use std::ops::Range;
@@ -8,9 +9,10 @@ use std::sync::LazyLock;
 
 /// What the parser takes for words: a web address with nothing around it, and a link to
 /// another piece. In Chinese the next word can follow without a space, and can't be told
-/// from the end of the address. It counts as that.
+/// from the end of the address. It counts as that, as does a `*` with what follows it.
 static IN_WORDS: LazyLock<Regex> = LazyLock::new(|| {
-    let part = r"[\p{L}\p{N}._~:/?#@!$&'+,;=%-]";
+    // Chinese punctuation ends an address, and so do some signs.
+    let part = r"[[^\s\p{P}<>`|]!#%&'*,./:;?@_-]";
     regex(&format!(
         r"(?i)(?:https?://|www\.)(?:{part}|\({part}*\)|\[{part}*\])+|\[\[[^\]\n]+\]\]"
     ))
@@ -19,12 +21,13 @@ static IN_WORDS: LazyLock<Regex> = LazyLock::new(|| {
 /// A tag of HTML, in a block of it.
 static TAG: LazyLock<Regex> = LazyLock::new(|| regex(r#"<(?:"[^"]*"|'[^']*'|[^<>"'])+>"#));
 
-/// What isn't words in front matter: the name of a field, a picture, such as a cover, and
-/// any other path that shows it is one.
-static IN_FRONT: LazyLock<Regex> = LazyLock::new(|| {
-    regex(
-        r#"(?im)^[ -]*[\w-]+:|.+\.(?:png|jpe?g|gif|webp|svg|avif)\b|[\s"']\.{0,2}/[^\s"'][^"'\n]*"#,
-    )
+/// A path in front matter, and a picture without one, such as a cover. There can be a
+/// space in it if it is in quotes.
+static PATH: LazyLock<Regex> = LazyLock::new(|| {
+    let picture = r#"[^\s"']+\.(?:png|jpe?g|gif|webp|svg|avif)[^\s"']*"#;
+    regex(&format!(
+        r#"(?i)["']\.{{0,2}}/[^"'\n]+|\s\.{{0,2}}/[^\s"']+|{picture}"#
+    ))
 });
 
 #[allow(clippy::expect_used)]
@@ -34,7 +37,7 @@ fn regex(pattern: &str) -> Regex {
 
 /// The parts of `text`, a whole piece, that lead somewhere: all of a link or a picture but
 /// the words that are shown for it, and all of it if those are its address or its name.
-/// With them comes what else isn't words in front matter.
+/// So do the names of the fields in front matter: they say what something is.
 pub fn addresses(text: &str) -> Vec<Range<usize>> {
     let find = |regex: &Regex, within: Range<usize>| -> Vec<_> {
         let text = text.get(within.clone()).unwrap_or_default();
@@ -42,9 +45,13 @@ pub fn addresses(text: &str) -> Vec<Range<usize>> {
         let moved = found.map(|at| at.start + within.start..at.end + within.start);
         moved.collect()
     };
-    let front = front_matter(text).map_or(0, |front| front.range.end);
     let mut all = find(&IN_WORDS, 0..text.len());
-    all.extend(find(&IN_FRONT, 0..front));
+    let front = front_matter(text).map_or(0, |front| {
+        let fields = text.get(front.range.clone()).unwrap_or_default();
+        all.extend(names(fields, front.kind));
+        all.extend(find(&PATH, front.range.clone()));
+        front.range.end
+    });
 
     let body = text.get(front..).unwrap_or_default();
     let events = Parser::new_ext(body, dialect_options()).into_offset_iter();
@@ -120,7 +127,9 @@ mod tests {
             ("https://a.org/w_(x)?a[写]=写&b 写", " 写"),
             ("https://a.org/O'写/写", ""),
             ("[见](https://a.org/w_(x))写 WWW.写.org 写", "见写  写"),
-            ("**https://a.org**写 `https://a.org`写", "****写 ``写"),
+            ("**https://a.org**，写 `https://a.org`写", "**，写 ``写"),
+            // Nothing but a space or Chinese punctuation ends most of them.
+            ("https://a.org/?a=*写 https://a.org/🍎/cafe\u{301}/写", " "),
             ("见[[写作]]和[[写作|写]]", "见和"),
         ] {
             assert_eq!(words(text), left, "{text}");
@@ -145,8 +154,24 @@ mod tests {
 
     #[test]
     fn front_matter_has_words_too() {
-        let text = "---\ntitle: 写/作 / 写\ncover: 图/写 1.JPG\nmore: \"/写 作.md\"\ntags: [写/作]\n---\n\n[写]\n\n[写]: /写";
-        let left = "---\n 写/作 / 写\n\n \"\n [写/作]\n---\n\n\n\n";
-        assert_eq!(words(text), left);
+        for (text, left) in [
+            ("title: 写/作 / 写", ": 写/作 / 写"),
+            (
+                "tags: [写/作]\n\"写\" : 写\n  - 写",
+                ": [写/作]\n: 写\n  - 写",
+            ),
+            // Paths, and pictures without one. A space can only be in quotes.
+            ("a: \"/写 作.md\"\nb: ../写/作 写", ": \"\n: 写"),
+            ("a: 图/写.JPG\nb: /写.jpg?写", ": \n:"),
+            ("a: 写在写.png里写", ": "),
+            ("a: 写在 写.png 里写", ": 写在  里写"),
+        ] {
+            let yaml = format!("---\n{text}\n---\n[写]\n\n[写]: /写");
+            assert_eq!(words(&yaml), format!("---\n{left}\n---\n\n\n"), "{text}");
+        }
+        assert_eq!(
+            words("+++\n写 = \"写: 写\"\n+++\n写"),
+            "+++\n= \"写: 写\"\n+++\n写"
+        );
     }
 }
