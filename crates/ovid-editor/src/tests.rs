@@ -520,6 +520,19 @@ fn paragraphs_are_made_headings_and_quotes(cx: &mut TestAppContext) {
     assert_eq!(state(&e, cx), "---\ntitle|: x\n---\n\n文");
 }
 
+/// The second ⌘B changes nothing in the text, but what comes after it is new.
+#[gpui::test]
+fn undo_stops_where_a_style_was_left(cx: &mut TestAppContext) {
+    let (e, cx) = open("|", cx);
+    for (keys, words) in [("cmd-b", "粗"), ("cmd-b", "后")] {
+        cx.simulate_keystrokes(keys);
+        cx.simulate_input(words);
+    }
+    assert_eq!(state(&e, cx), "**粗**后|");
+    cx.simulate_keystrokes("cmd-z");
+    assert_eq!(state(&e, cx), "**粗**|");
+}
+
 /// For each change the page is read again, so a long list would take long.
 #[gpui::test]
 fn a_command_is_one_change(cx: &mut TestAppContext) {
