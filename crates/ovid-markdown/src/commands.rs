@@ -494,6 +494,7 @@ enum Inline {
     Bold,
     Italic,
     Strike,
+    Link,
     Code,
 }
 
@@ -815,17 +816,25 @@ fn off_punctuation(region: &str, words: Range<usize>) -> Range<usize> {
 }
 
 /// What one reads of `text`: each character, and whatever else there is, with
-/// its place and whether it is bold, italic and struck out.
-fn reading(text: &str) -> Vec<(usize, String, [bool; 3])> {
+/// its place and whether it is bold, italic, struck out, and in a link that has
+/// no address yet.
+fn reading(text: &str) -> Vec<(usize, String, [bool; 4])> {
     let mut on = vec![];
     let mut out = vec![];
     for (event, r) in Parser::new_ext(text, dialect_options()).into_offset_iter() {
-        let styles = [Inline::Bold, Inline::Italic, Inline::Strike].map(|s| on.contains(&s));
+        let styles = [Inline::Bold, Inline::Italic, Inline::Strike, Inline::Link];
+        let styles = styles.map(|s| on.contains(&s));
         match event {
             Event::Start(Tag::Strong) => on.push(Inline::Bold),
             Event::Start(Tag::Emphasis) => on.push(Inline::Italic),
             Event::Start(Tag::Strikethrough) => on.push(Inline::Strike),
+            Event::Start(Tag::Link { dest_url, .. }) if dest_url.is_empty() => {
+                on.push(Inline::Link);
+            }
             Event::End(TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough) => {
+                on.pop();
+            }
+            Event::End(TagEnd::Link) if on.last() == Some(&Inline::Link) => {
                 on.pop();
             }
             Event::Text(t) => {
@@ -927,15 +936,18 @@ fn link(region: &str, base: usize, lines: &[Line], sel: &Range<usize>) -> Option
         return None;
     }
     // One doesn't see whether the marks around the words are selected.
-    for span in spans {
+    for span in &spans {
         if words.start <= span.inner.start && span.inner.end <= words.end {
             words = words.start.min(span.outer.start)..words.end.max(span.outer.end);
         }
     }
     let (start, end) = (base + words.start, base + words.end);
-    let caret = if words.is_empty() { start + 1 } else { end + 3 };
+    let (edits, caret) = match words.is_empty() {
+        true => (around(start..end, "[", "]()"), start + 1),
+        false => (marks(Inline::Link, region, base, &spans, &words)?, end + 3),
+    };
     Some(Outcome {
-        edits: around(start..end, "[", "]()"),
+        edits,
         anchor: caret,
         caret,
     })
@@ -1029,6 +1041,7 @@ fn toggle_inline(
                 Inline::Bold | Inline::Strike => (l >= 2 && r >= 2).then_some(2),
                 Inline::Italic => (l % 2 == 1 && r % 2 == 1).then_some(1),
                 Inline::Code => (l >= 1 && l == r).then_some(l),
+                Inline::Link => None,
             }?;
             Some(n)
         })
@@ -1098,6 +1111,7 @@ fn delimiters(style: Inline, text: &str) -> (String, String) {
         Inline::Bold => ("**".into(), "**".into()),
         Inline::Italic => ("*".into(), "*".into()),
         Inline::Strike => ("~~".into(), "~~".into()),
+        Inline::Link => ("[".into(), "]()".into()),
         Inline::Code => {
             // A fence longer than any backtick run inside, padded when the
             // text starts or ends with a backtick.
@@ -1224,6 +1238,9 @@ mod tests {
             ("看[{这里}][a]。", "看[{这里}][a]。"),
             // This is no link.
             ("看[{这里}]。", "看[[这里](|)]。"),
+            // It would take the bold off, or be no link.
+            ("**重{点**：说明}", "**重{点**：说明}"),
+            ("{看] 这里}", "{看] 这里}"),
         ] {
             assert_eq!(run(Command::Link, before), after, "{before}");
         }
@@ -1737,6 +1754,7 @@ mod tests {
                 (Inline::Bold, Command::Bold),
                 (Inline::Italic, Command::Italic),
                 (Inline::Strike, Command::Strikethrough),
+                (Inline::Link, Command::Link),
             ]),
         ) {
             // The selection doesn't begin or end in the middle of any marks.
@@ -1756,7 +1774,9 @@ mod tests {
                 text.replace_range(range, &with);
                 Some((text, out.anchor, out.caret))
             };
-            let Some((once, a, b)) = run(&text, a, b).filter(|(t, ..)| t.len() > text.len()) else {
+            // An empty link has no words yet.
+            let is_marked = |t: &str| t.len() > text.len() && !t.contains("[]()");
+            let Some((once, a, b)) = run(&text, a, b).filter(|(t, ..)| is_marked(t)) else {
                 return Ok(());
             };
             let (before, after) = (reading(&text), reading(&once));
@@ -1765,10 +1785,12 @@ mod tests {
                 prop_assert_eq!(what, now, "{:?} became {:?}", text, once);
                 let mut wanted = *had;
                 // Where they don't work, nothing changes.
-                wanted[style as usize] |= has[style as usize] && (a.min(b)..a.max(b)).contains(at);
+                // After a link, it is the address that is selected.
+                let is_selected = style == Inline::Link || (a.min(b)..a.max(b)).contains(at);
+                wanted[style as usize] |= has[style as usize] && is_selected;
                 prop_assert_eq!(&wanted, has, "{} in {:?}, which became {:?}", now, text, once);
             }
-            if !before.iter().any(|(.., had)| had.contains(&true)) {
+            if style != Inline::Link && !before.iter().any(|(.., had)| had.contains(&true)) {
                 prop_assert_eq!(run(&once, a, b).map(|(t, ..)| t), Some(text));
             }
         }
