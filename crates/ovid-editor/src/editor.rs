@@ -1061,12 +1061,15 @@ impl Editor {
         self.top_start = (self.buffer.revision(), start);
     }
 
-    /// The caret's line, how far down in it the caret's row is, and how high.
+    /// The caret's line, how far down in it the caret's row is, and how high. Where
+    /// something found is selected it is the row that this begins in: the caret is
+    /// at the end of it, and that can be the start of the next row.
     pub(crate) fn caret_row(&mut self, ts: &WindowTextSystem) -> (usize, f32, f32) {
-        let line = self.buffer.line_of(self.caret);
+        let caret = self.found_here().map_or(self.caret, |found| found.start);
+        let line = self.buffer.line_of(caret);
         let laid = self.laid(line, ts);
         let start = self.buffer.line_start(line);
-        let (row, _) = laid.caret(self.caret - start, self.upstream);
+        let (row, _) = laid.caret(caret - start, self.upstream);
         let height = laid.metrics.row;
         (line, self.above(line) + row as f32 * height, height)
     }

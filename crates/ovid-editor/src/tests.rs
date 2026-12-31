@@ -973,4 +973,15 @@ fn found_words_are_not_behind_the_panel(cx: &mut TestAppContext) {
         assert!(e.found_here.len() == 1 && !e.found.is_empty());
         assert!(e.selected.is_empty());
     });
+    // The end of a row is where the next one begins, and some go on to that.
+    let (e, cx) = open(&format!("# {}", "写作的人".repeat(200)), cx);
+    for words in ["写作", "作的", "的人", "人写"] {
+        look_for(&e, words, cx);
+        for _ in 0..200 {
+            e.update(cx, Editor::go_to_previous);
+            cx.run_until_parked();
+            let y = e.read_with(cx, |e, _| e.found_here[0].top());
+            assert!(y >= px(100.), "{words} {y}");
+        }
+    }
 }
