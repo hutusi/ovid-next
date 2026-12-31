@@ -761,6 +761,19 @@ fn words_in(region: &str, content: usize, range: Range<usize>) -> Range<usize> {
     start..start + text.trim().len()
 }
 
+/// `words` with all of the inline code that they are in: marks in it would be
+/// code too. Code that goes on in another line than theirs is left as it is.
+fn out_of_code(spans: &[Styled], line: Range<usize>, mut words: Range<usize>) -> Range<usize> {
+    let in_line = |s: &&Styled| line.start <= s.outer.start && s.outer.end <= line.end;
+    let code = spans.iter().filter(|s| s.style == Inline::Code);
+    for code in code.filter(in_line) {
+        if code.outer.start < words.end && words.start < code.outer.end {
+            words = words.start.min(code.outer.start)..words.end.max(code.outer.end);
+        }
+    }
+    words
+}
+
 fn link(region: &str, base: usize, lines: &[Line], sel: &Range<usize>) -> Option<Outcome> {
     // The words of a link are in one block, and here in one line of it.
     let [line] = lines else { return None };
@@ -792,8 +805,10 @@ fn link(region: &str, base: usize, lines: &[Line], sel: &Range<usize>) -> Option
             _ => {}
         }
     }
+    let spans = styled_spans(region);
+    words = out_of_code(&spans, line.start - base..line.end() - base, words);
     // One doesn't see whether the marks around the words are selected.
-    for span in styled_spans(region) {
+    for span in spans {
         if words.start <= span.inner.start && span.inner.end <= words.end {
             words = words.start.min(span.outer.start)..words.end.max(span.outer.end);
         }
@@ -858,7 +873,10 @@ fn toggle_inline(
         } else {
             (sel.start.max(l.start) - base, sel.end.min(l.end()) - base)
         };
-        let words = words_in(region, ls + a.content, s..e);
+        let mut words = words_in(region, ls + a.content, s..e);
+        if style != Inline::Code {
+            words = out_of_code(&spans, ls..le, words);
+        }
         if empty || !words.is_empty() {
             segs.push(words);
         }
@@ -1072,6 +1090,8 @@ mod tests {
             ("更愿意{**先写}**。", "更愿意[**先写**](|)。"),
             ("更愿意***{先写***}。", "更愿意[***先写***](|)。"),
             ("看{`code`}", "看[`code`](|)"),
+            ("看`{abc} def`", "看[`abc def`](|)"),
+            ("{看`abc} def`", "[看`abc def`](|)"),
             ("**更愿意{先写}**", "**更愿意[先写](|)**"),
             // One that is there already.
             ("看[这{里}](https://a.b)。", "看[这里]({https://a.b})。"),
@@ -1083,6 +1103,20 @@ mod tests {
         ] {
             assert_eq!(run(Command::Link, before), after, "{before}");
         }
+    }
+
+    #[test]
+    fn marks_go_around_code_and_not_into_it() {
+        for (before, after) in [
+            ("看`{code}`。", "看**{`code`}**。"),
+            ("看`a {b} c`。", "看**{`a b c`}**。"),
+            ("{看`a} b`。", "**{看`a b`}**。"),
+            ("看`co|de`。", "看**`co|de`**。"),
+        ] {
+            assert_eq!(run(Command::Bold, before), after);
+        }
+        assert_eq!(run(Command::Bold, "**`{code}`**。"), "{`code`}。");
+        assert_eq!(run(Command::InlineCode, "看`{code}`。"), "看{code}。");
     }
 
     #[test]
