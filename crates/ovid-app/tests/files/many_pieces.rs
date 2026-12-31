@@ -211,13 +211,15 @@ impl Model {
             return self.cx.simulate_keystrokes("escape");
         }
         let before = page(&piece, &mut self.cx);
-        press("go_back", &mut self.cx);
         let path = piece.read_with(&self.cx, |v, _| v.path().unwrap().to_owned());
+        let earlier = said(&self.versions, &path);
+        let chosen = &earlier[version.min(earlier.len() - 1)];
+        press("go_back", &mut self.cx);
+        assert_eq!(&page(&piece, &mut self.cx), chosen);
         assert!(said(&self.versions, &path).contains(&before));
         self.give_up(&before);
         // What it says now isn't given up any more, if it was.
-        let after = page(&piece, &mut self.cx);
-        self.words.extend(after.chars().filter(is_word));
+        self.words.extend(chosen.chars().filter(is_word));
     }
 
     /// Answer the panel that `command` opens, if it does.
