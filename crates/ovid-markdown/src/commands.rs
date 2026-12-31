@@ -369,10 +369,10 @@ fn toggle_quote(lines: &[Line]) -> Vec<TextEdit> {
                 let sp = usize::from(matches!(b.get(gt + 1), Some(b' ' | b'\t')));
                 edits.push(edit(l, gt..gt + 1 + sp, ""));
             }
-        } else if l.is_blank() {
-            edits.push(edit(l, 0..0, ">"));
         } else {
-            edits.push(edit(l, 0..0, "> "));
+            // With a space of its own, so that taking it away leaves any others.
+            let mark = if l.text.is_empty() { ">" } else { "> " };
+            edits.push(edit(l, 0..0, mark));
         }
     }
     edits
@@ -1288,6 +1288,8 @@ mod tests {
         assert_eq!(run(Command::Blockquote, "{a\n\nb}\n"), "{> a\n>\n> b}\n");
         assert_eq!(run(Command::Blockquote, "{> a\n>\n> b}\n"), "{a\n\nb}\n");
         assert_eq!(run(Command::Blockquote, "|"), "|");
+        assert_eq!(run(Command::Blockquote, "{a\n  \nb}"), "{> a\n>   \n> b}");
+        assert_eq!(run(Command::Blockquote, "{> a\n>   \n> b}"), "{a\n  \nb}");
     }
 
     #[test]
