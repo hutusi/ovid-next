@@ -9,6 +9,7 @@
 //! selection goes afterwards.
 
 use crate::dialect_options;
+use crate::outline::defined_elsewhere;
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use std::ops::Range;
 
@@ -783,9 +784,11 @@ fn link(region: &str, base: usize, lines: &[Line], sel: &Range<usize>) -> Option
         content,
         sel.start - base..sel.end.min(line.end()) - base,
     );
+    let parser =
+        Parser::new_with_broken_link_callback(region, dialect_options(), Some(defined_elsewhere));
     // The link that is open, and the end of what is in it so far.
     let mut open: Option<(Range<usize>, usize)> = None;
-    for (event, r) in Parser::new_ext(region, dialect_options()).into_offset_iter() {
+    for (event, r) in parser.into_offset_iter() {
         match (event, &mut open) {
             (Event::Start(Tag::Link { .. }), _) => open = Some((r.clone(), r.start + 1)),
             (Event::End(TagEnd::Link), Some((link, end))) => {
@@ -1100,6 +1103,9 @@ mod tests {
             // Not across paragraphs, nor where the address is elsewhere.
             ("{a\n\nb}", "{a\n\nb}"),
             ("<https://{a}.b>", "<https://{a}.b>"),
+            ("看[{这里}][a]。", "看[{这里}][a]。"),
+            // This is no link.
+            ("看[{这里}]。", "看[[这里](|)]。"),
         ] {
             assert_eq!(run(Command::Link, before), after, "{before}");
         }
