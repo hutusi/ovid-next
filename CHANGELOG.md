@@ -79,6 +79,8 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
 
 ### Fixed
 
+- Words that are selected in inline code show that they are. The ground of the code was
+  in front of that.
 - The line you are on stays where it is when the window gets another width or the
   text another size. It could end up out of view.
 - ⌘B and ⌘I change only the words you select. If some of them are bold already, they

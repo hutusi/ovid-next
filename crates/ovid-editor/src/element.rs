@@ -238,6 +238,11 @@ fn paint_page(editor: &Entity<Editor>, lines: &[Placed], window: &mut Window, cx
         }
     }
     ground(&mut code, window);
+    for placed in lines {
+        if let Some(laid) = &placed.laid {
+            laid.paint_ground(origin(placed.y), &style, window);
+        }
+    }
 
     let mut caret_at = None;
     for placed in lines {

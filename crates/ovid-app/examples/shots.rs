@@ -99,16 +99,17 @@ fn main() -> anyhow::Result<()> {
         }
         pictures.find(name, words, appearance, language, wide)?;
     }
-    for (name, words, appearance, language, wide) in [
-        ("replace", "写", Light, "en", 1280.),
-        ("replace-dark", "写", Dark, "zh-CN", 960.),
-        ("replace-narrow", "写作", Light, "en", 420.),
-        ("replace-none", "没有", Light, "en", 960.),
+    for (name, piece, words, appearance, language, wide) in [
+        ("replace", OURS, "写", Light, "en", 1280.),
+        ("replace-dark", OURS, "写", Dark, "zh-CN", 960.),
+        ("replace-narrow", OURS, "写作", Light, "en", 420.),
+        ("replace-none", OURS, "没有", Light, "en", 960.),
+        ("replace-code", "一切.md", "test", Light, "en", 960.),
     ] {
         if !pictures.wants(name) {
             continue;
         }
-        pictures.replace(name, words, appearance, language, wide)?;
+        pictures.replace(name, piece, words, appearance, language, wide)?;
     }
     for (name, appearance, language, wide) in [
         ("versions", Light, "en", 1280.),
@@ -386,6 +387,7 @@ impl Pictures {
     fn replace(
         &self,
         name: &str,
+        piece: &str,
         words: &str,
         appearance: Appearance,
         language: &str,
@@ -394,6 +396,7 @@ impl Pictures {
         let mut cx = Self::start(appearance, language);
         let window = self.open_library(&self.library, wide, &mut cx)?;
         window.update(&mut cx, |view, window, cx| {
+            view.show_file(&self.library.join(piece), window, cx);
             view.shown().clone().update(cx, |piece, cx| {
                 piece.find(window, cx);
                 let panel = piece
