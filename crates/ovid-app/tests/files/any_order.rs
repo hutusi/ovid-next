@@ -40,6 +40,8 @@ enum Step {
     Choose(Option<usize>),
     /// Press one of the answers there are, if any.
     Press(usize),
+    /// Go back to one of the latest versions.
+    GoBack(&'static str),
     Close,
     /// Ovid ends, told to or not, and is started again.
     End {
@@ -75,6 +77,7 @@ fn step() -> impl Strategy<Value = Step> {
         2 => Just(Step::CatchUp),
         3 => prop::option::weighted(0.8, 0usize..2).prop_map(Step::Choose),
         3 => (0usize..3).prop_map(Step::Press),
+        2 => prop::sample::select(vec!["version 1", "version 2"]).prop_map(Step::GoBack),
         1 => Just(Step::Close),
         2 => any::<bool>().prop_map(|told| Step::End { told }),
     ]
@@ -190,6 +193,27 @@ impl Model {
                 "{page:?} is gone"
             );
         }
+    }
+
+    fn go_back(&mut self, version: &'static str) {
+        self.view.update_in(&mut self.cx, |v, window, cx| {
+            // The command waits for the end of a word.
+            if !v.editor().read(cx).is_composing() {
+                v.show_versions(window, cx);
+            }
+        });
+        self.cx.run_until_parked();
+        if self.cx.debug_bounds(version).is_none() {
+            self.view.update_in(&mut self.cx, PieceView::leave_versions);
+            return;
+        }
+        let before = page(&self.view, &mut self.cx);
+        press(version, &mut self.cx);
+        press("go_back", &mut self.cx);
+        let path = self
+            .view
+            .read_with(&self.cx, |v, _| v.path().unwrap().to_owned());
+        assert!(said(&self.versions, &path).contains(&before));
     }
 
     fn catch_up(&mut self) {
@@ -433,6 +457,7 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
                     model.press(answer);
                 }
             }
+            Step::GoBack(version) => model.go_back(version),
             Step::Close => closes = may_close(&model.view, &mut model.cx),
             Step::End { told } => model = model.end(told)?,
         }

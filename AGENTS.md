@@ -99,6 +99,8 @@ than it is worth. Don't add any without a case from real use; a comment will do.
   it puts where Ovid is moving a piece to, in the same moment.
 - Earlier versions stay under the old name when a piece is renamed or moved in
   Finder. If they can't be kept, nobody is told, and nothing waits.
+- If another app changes a piece while its earlier versions are shown, "Now" is what
+  the page said when they were opened. Going back keeps what it says by then.
 - Another program changes Ovid's own `.~….tmp` file during a save.
 - A file keeps its permissions when Ovid saves it, and a new one has the usual
   ones, whatever the piece had before: after "Save it again", in a new place,

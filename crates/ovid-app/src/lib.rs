@@ -34,6 +34,7 @@ gpui::actions!(
         Rename,
         MoveToFolder,
         MoveToTrash,
+        EarlierVersions,
         Find,
         ChooseFolder
     ]
@@ -96,6 +97,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-=", settings::Bigger, None),
         KeyBinding::new("cmd-+", settings::Bigger, None),
         KeyBinding::new("cmd--", settings::Smaller, None),
+        KeyBinding::new("up", versions::Newer, Some("Versions")),
+        KeyBinding::new("down", versions::Older, Some("Versions")),
+        KeyBinding::new("escape", versions::Leave, Some("Versions")),
     ]);
 }
 
@@ -120,6 +124,7 @@ fn set_menus(cx: &App) {
                 MenuItem::action(t!("menu.new"), New),
                 MenuItem::action(t!("menu.open"), Open),
                 MenuItem::action(t!("menu.save"), Save),
+                MenuItem::action(t!("menu.versions"), EarlierVersions),
                 MenuItem::separator(),
                 MenuItem::action(t!("menu.rename"), Rename),
                 MenuItem::action(t!("menu.move"), MoveToFolder),

@@ -2,6 +2,7 @@
 //! to another folder, or to the Trash. All of it can be taken back.
 
 use super::{LIST, LibraryView, Row, shows_list};
+use crate::EarlierVersions;
 use crate::ask::{About, Answer, Ask};
 use crate::piece::PieceView;
 use crate::settings::{self, Settings};
@@ -93,6 +94,10 @@ impl LibraryView {
                 if let Some((file, _)) = view.file_of(row, window, cx) {
                     cx.reveal_path(&file);
                 }
+            }))
+            .item(item("versions", |view, row, _, window, cx| {
+                view.open_row(row, window, cx);
+                window.dispatch_action(Box::new(EarlierVersions), cx);
             }))
             .separator()
             .item(item("trash", |view, row, _, window, cx| {

@@ -30,6 +30,14 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
   piece finds from its own folder have to be put right by hand.
 - **Move a piece to the Trash**, in the same menus. It is the Mac's own Trash, and
   Undo takes the piece out again for ten seconds.
+- **Earlier versions** of a piece, in the File menu, with a right click in the list
+  or with ⌘P. The page shows what has changed since the one you choose: what was
+  taken out is struck through, and what is new has a coloured ground. You can go back
+  to it, and what the piece said until then becomes a version too. Ovid keeps one
+  about every ten minutes while you write, and always the one you don't take when
+  another app has changed the piece. They are Markdown files on this Mac, in
+  `~/Library/Application Support/Ovid/Versions`, and are never deleted. They follow a
+  piece that you rename or move in Ovid, but not in Finder.
 - **Focus**, with ⌃⌘Z, the button above the page or a right click in the list: only
   the page is left, and every paragraph but the one you are in is dimmed. A list, a
   quote or a piece of code counts as one paragraph. A switch turns the dimming off.

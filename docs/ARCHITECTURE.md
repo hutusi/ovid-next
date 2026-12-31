@@ -137,6 +137,14 @@ where it is now. Its earlier versions go along (`Versions::move_along`). One tha
 the Trash from the page is kept for as long as Undo is there, so that its own undo
 comes back with it. `ask.rs` is the panel that asks for the name or the folder.
 
+**Earlier versions** (`versions.rs` in both): `PieceView::show_versions` puts a
+`VersionsView` in the place of the page, and the library then leaves out its list.
+It compares the version that is chosen with what the page says, in the background,
+and shows that on a page of its own. Going back is a change like any other: the page
+keeps what it says as a version, takes in the other text as one undoable step, and
+saves. Whatever needs the page, such as another piece or a question before closing,
+calls `leave_versions`.
+
 `windows.rs` decides where a file is shown: in the window it has already, or in
 the library if it is in the folder, or in a window of its own. So no file is on
 two pages, unless a link in the library leads to it from outside. The first time,

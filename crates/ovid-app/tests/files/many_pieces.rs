@@ -3,11 +3,12 @@
 use super::any_order::own_character;
 use super::library::folder_with;
 use super::moving::{TRASH, start};
+use super::versions::said;
 use super::*;
 use gpui::Action;
 use ovid_app::library::LibraryView;
 use ovid_app::settings::Focus;
-use ovid_app::{Find, MoveToFolder, MoveToTrash, New, Rename, windows};
+use ovid_app::{EarlierVersions, Find, MoveToFolder, MoveToTrash, New, Rename, windows};
 use ovid_library::folder::look;
 use ovid_library::name::stem;
 use ovid_library::shelf::Shelf;
@@ -48,6 +49,8 @@ enum Step {
     Look,
     /// Put the list away, or have it back.
     Focus,
+    /// Look at this earlier version, and go back to it, or not.
+    LookBack(usize, bool),
     Close,
 }
 
@@ -78,12 +81,14 @@ fn step() -> impl Strategy<Value = Step> {
         2 => (0usize..4).prop_map(Step::Remove),
         2 => Just(Step::Look),
         1 => Just(Step::Focus),
+        2 => (0usize..3, any::<bool>()).prop_map(|(n, goes)| Step::LookBack(n, goes)),
         1 => Just(Step::Close),
     ]
 }
 
 struct Model {
     folder: TempDir,
+    versions: Versions,
     view: Entity<LibraryView>,
     cx: VisualTestContext,
     /// The words that somebody has written, here or in another app, and hasn't
@@ -93,6 +98,10 @@ struct Model {
     begun: HashSet<char>,
     /// What the input method shows, and nobody has made text yet.
     unfinished: Option<char>,
+}
+
+fn is_word(c: &char) -> bool {
+    (own_character(0)..own_character(64)).contains(c) || ['甲', '乙'].contains(c)
 }
 
 fn paths(folder: &Path) -> Vec<PathBuf> {
@@ -188,6 +197,29 @@ impl Model {
         }
     }
 
+    fn look_back(&mut self, version: usize, goes: bool) {
+        self.cx.dispatch_action(EarlierVersions);
+        let piece = self.shown();
+        if !piece.read_with(&self.cx, |v, _| v.shows_versions()) {
+            return;
+        }
+        for _ in 0..version {
+            self.cx.simulate_keystrokes("down");
+        }
+        self.cx.run_until_parked();
+        if !goes || self.cx.debug_bounds("go_back").is_none() {
+            return self.cx.simulate_keystrokes("escape");
+        }
+        let before = page(&piece, &mut self.cx);
+        press("go_back", &mut self.cx);
+        let path = piece.read_with(&self.cx, |v, _| v.path().unwrap().to_owned());
+        assert!(said(&self.versions, &path).contains(&before));
+        self.give_up(&before);
+        // What it says now isn't given up any more, if it was.
+        let after = page(&piece, &mut self.cx);
+        self.words.extend(after.chars().filter(is_word));
+    }
+
     /// Answer the panel that `command` opens, if it does.
     fn ask(&mut self, command: impl Action, answer: &str) {
         at_once(&mut self.cx, vec![command.boxed_clone()]);
@@ -260,9 +292,12 @@ fn no_words_are_lost_between_pieces() {
 fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
     let folder = folder_with(&[("a.md", "题\n\n甲 甲"), ("文章/b.md", "乙 #写作")]);
     let mut single = TestAppContext::single();
+    let kept = TempDir::new().unwrap();
+    let versions = keep_versions(kept.path(), &mut single);
     let (view, cx) = start(&folder, &mut single);
     let mut model = Model {
         folder,
+        versions,
         view,
         cx: cx.clone(),
         words: HashSet::from(['甲', '乙']),
@@ -354,6 +389,7 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
             }
             Step::Look => model.view.update(&mut model.cx, |v, cx| v.look(cx)),
             Step::Focus => at_once(&mut model.cx, vec![Focus.boxed_clone()]),
+            Step::LookBack(n, goes) => model.look_back(n, goes),
             Step::Close => closes = model.close(),
         }
         model

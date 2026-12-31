@@ -7,7 +7,7 @@ use crate::find::{Choice, Done, Find};
 use crate::piece::{PieceView, Saved};
 use crate::settings::{self, Settings};
 use crate::shelves::{self, Shelves};
-use crate::theme::{CORNER, Theme, title_bar};
+use crate::theme::{Theme, title_bar};
 use crate::windows;
 use futures::StreamExt as _;
 use futures::channel::mpsc;
@@ -36,7 +36,7 @@ use std::time::{Duration, SystemTime};
 /// The width that a window needs to show the list too.
 const ROOM: f32 = 820.;
 /// How wide the list is.
-const LIST: f32 = 292.;
+pub(crate) const LIST: f32 = 292.;
 /// How far from the left of the list a button has room beside the Mac's three.
 const BESIDE_MAC_BUTTONS: f32 = 70.;
 /// How long changes in the folder are gathered before Ovid looks at them.
@@ -335,6 +335,8 @@ impl LibraryView {
     fn show(&mut self, piece: Entity<PieceView>, window: &mut Window, cx: &mut Context<Self>) {
         if piece != self.shown {
             self.end_word(window, cx);
+            self.shown
+                .update(cx, |shown, cx| shown.leave_versions(window, cx));
             self.shown = piece.clone();
             if !self.open.contains(&piece) {
                 self.open.push(piece);
@@ -359,8 +361,16 @@ impl LibraryView {
     pub fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         (self.find, self.ask) = (None, None);
         cx.notify();
-        let editor = self.shown.read(cx).editor().focus_handle(cx);
-        window.focus(&editor, cx);
+        let shown = self.shown.clone();
+        shown.update(cx, |shown, cx| shown.leave_versions(window, cx));
+        window.focus(&shown.read(cx).editor().focus_handle(cx), cx);
+    }
+
+    /// Show what the piece on the page said before.
+    pub fn show_versions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus(window, cx);
+        let shown = self.shown.clone();
+        shown.update(cx, |shown, cx| shown.show_versions(window, cx));
     }
 
     /// Whether an input method is in the middle of a word, wherever the keys go.
@@ -654,10 +664,15 @@ pub(crate) fn day(time: SystemTime) -> String {
     say_day(day, ZonedDateTime::now().date())
 }
 
-fn say_day(day: Date, today: Date) -> String {
-    if day == today {
-        return t!("library.today").into_owned();
+pub(crate) fn say_day(day: Date, today: Date) -> String {
+    match day {
+        _ if day == today => t!("library.today").into_owned(),
+        _ if day.tomorrow().is_ok_and(|next| next == today) => t!("library.yesterday").into_owned(),
+        _ => say_date(day, today),
     }
+}
+
+pub(crate) fn say_date(day: Date, today: Date) -> String {
     let format = match day.year() == today.year() {
         true => t!("library.day"),
         false => t!("library.day_of_year"),
@@ -673,8 +688,9 @@ impl Render for LibraryView {
             window.set_window_title(&name);
             self.name = name;
         }
-        let shows_list = shows_list(window, cx);
-        let page = div().flex_1().min_w_0().h_full().child(self.shown.clone());
+        // Earlier versions take up the whole window.
+        let shows_list = shows_list(window, cx) && !self.shown.read(cx).shows_versions();
+        let page = div().size_full().child(self.shown.clone());
         theme
             .base()
             .bg(theme.window)
@@ -684,12 +700,7 @@ impl Render for LibraryView {
             })
             .when(shows_list, |d| d.child(self.pieces(theme, cx)))
             .child(match shows_list {
-                true => div()
-                    .flex_1()
-                    .min_w_0()
-                    .p(px(8.))
-                    .pl_0()
-                    .child(page.size_full().rounded(CORNER).shadow(theme.raised(6.))),
+                true => theme.beside(page),
                 false => page,
             })
             .children(self.notice(theme, cx))
@@ -707,6 +718,7 @@ mod tests {
     fn a_day_is_said_as_shortly_as_can_be() {
         let today = date(2026, 12, 30);
         assert_eq!(say_day(today, today), "Today");
+        assert_eq!(say_day(date(2026, 12, 29), today), "Yesterday");
         assert_eq!(say_day(date(2026, 12, 9), today), "Dec 9");
         assert_eq!(say_day(date(2025, 12, 30), today), "Dec 30, 2025");
     }
