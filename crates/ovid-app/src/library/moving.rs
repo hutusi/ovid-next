@@ -285,7 +285,11 @@ impl LibraryView {
             Ok(to) => {
                 tell(cx.global::<Store>().0.move_along(from, &to));
                 match piece {
-                    Some(piece) => piece.update(cx, |piece, cx| piece.moved_to(to.clone(), cx)),
+                    Some(piece) => piece.update(cx, |piece, cx| {
+                        // Those on screen are where the piece was.
+                        piece.leave_versions(window, cx);
+                        piece.moved_to(to.clone(), cx);
+                    }),
                     None => {
                         self.has_come(&to, None, cx);
                         self.look(cx);

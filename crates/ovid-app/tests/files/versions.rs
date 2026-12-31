@@ -202,6 +202,27 @@ fn a_piece_in_its_own_window_has_versions_too(cx: &mut TestAppContext) {
     assert_eq!(on_disk(&path), "昨天的");
 }
 
+/// They are somewhere else then.
+#[gpui::test]
+fn a_piece_that_moves_leaves_its_versions(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "今天的")]);
+    let _kept = earlier(&folder.path().join("a.md"), &["最早的", "昨天的"], cx);
+    let (view, cx) = start(&folder, cx);
+    press("今天的", cx);
+    cx.simulate_keystrokes("f2");
+    cx.simulate_input("b");
+    cx.simulate_keystrokes("enter");
+    cx.dispatch_action(EarlierVersions);
+    let piece = shown(&view, cx);
+    assert!(looks_back(&piece, cx));
+    press("undo", cx);
+    assert!(!looks_back(&piece, cx));
+    cx.dispatch_action(EarlierVersions);
+    press("version 2", cx);
+    press("go_back", cx);
+    assert_eq!(page(&piece, cx), "最早的");
+}
+
 /// The page is unsaved from then on, so a crash must not cost it either.
 #[gpui::test]
 fn going_back_to_the_same_words_survives_a_crash(cx: &mut TestAppContext) {
