@@ -597,15 +597,16 @@ fn selected_words_have_a_place(cx: &mut TestAppContext) {
     let [first, last] = place(&e, cx).unwrap();
     assert!(first.top() < last.top() && last.top() < px(600.));
     // In code there is nothing to do with them.
-    for text in [
-        "```\nco|de\n```",
-        "- 项\n\n  ```\n  co|de\n  ```",
-        "> | 甲乙 |\n> |-|\n> | 丙丁 |",
+    for (text, word) in [
+        ("```\ncode\n```", "code"),
+        ("- 项\n\n  ```\n  code\n  ```", "code"),
+        ("> | 甲 | 乙 |\n> |-|-|", "甲"),
     ] {
-        let caret = text.find('|').unwrap();
-        let (e, cx) = open(text, cx);
-        e.update(cx, |e, cx| e.select_range(caret + 1..caret + 2, cx));
+        let (e, cx) = open(&format!("|{text}"), cx);
+        let at = text.find(word).unwrap();
+        e.update(cx, |e, cx| e.select_range(at..at + word.len(), cx));
         assert_eq!(place(&e, cx), None, "{text}");
+        assert_eq!(e.read_with(cx, |e, _| e.selected.len()), 1, "{text}");
     }
 }
 
