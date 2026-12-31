@@ -142,5 +142,7 @@ than it is worth. Don't add any without a case from real use; a comment will do.
 - A file that had its own window before its folder became the library keeps it.
   That window doesn't hear when the file is renamed or trashed in the list, and
   asks when something is written there.
+- A paragraph and a quote right below it, with no blank line between them, become
+  one quote when the paragraph is quoted. Quote again takes the marks off both.
 - "Use the other" takes the file as it is then, even if it has changed again
   since the question. The page shows it, and undo brings back the writer's own.
