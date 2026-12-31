@@ -16,6 +16,9 @@ menu:
   paste: 粘贴
   select_all: 全选
   find: 查找或执行…
+  find_in_piece: 在本文中查找…
+  find_next: 查找下一处
+  find_previous: 查找上一处
   view: 显示
   shelves: 文件夹和标签
   focus: 专注
@@ -86,6 +89,14 @@ find:
   light: 切换到浅色
   dark: 切换到深色
   write: "新文章“%{words}”"
+replace:
+  what: 在本文中查找
+  with: 替换为
+  none: 没有找到
+  found: "共 %{all} 处"
+  at: "%{n} / %{all}"
+  one: 替换
+  all: 全部
 welcome:
   where: 你写的东西放在哪里？
   files: Ovid 把每篇文章都存成你 Mac 上的一个 Markdown 文件。你可以用别的应用打开它们，也可以随时移走。

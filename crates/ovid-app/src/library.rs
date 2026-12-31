@@ -335,8 +335,10 @@ impl LibraryView {
     fn show(&mut self, piece: Entity<PieceView>, window: &mut Window, cx: &mut Context<Self>) {
         if piece != self.shown {
             self.end_word(window, cx);
-            self.shown
-                .update(cx, |shown, cx| shown.leave_versions(window, cx));
+            self.shown.update(cx, |shown, cx| {
+                shown.leave_versions(window, cx);
+                shown.stop_finding(window, cx);
+            });
             self.shown = piece.clone();
             if !self.open.contains(&piece) {
                 self.open.push(piece);
@@ -366,6 +368,13 @@ impl LibraryView {
         window.focus(&shown.read(cx).editor().focus_handle(cx), cx);
     }
 
+    /// The same if a panel has them now.
+    pub fn leave_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.find.is_some() || self.ask.is_some() {
+            self.focus(window, cx);
+        }
+    }
+
     /// Show what the piece on the page said before.
     pub fn show_versions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus(window, cx);
@@ -378,7 +387,7 @@ impl LibraryView {
         match (&self.find, &self.ask) {
             (Some(find), _) => find.read(cx).is_composing(cx),
             (_, Some(ask)) => ask.read(cx).is_composing(cx),
-            _ => self.shown.read(cx).editor().read(cx).is_composing(),
+            _ => self.shown.read(cx).is_composing(cx),
         }
     }
 

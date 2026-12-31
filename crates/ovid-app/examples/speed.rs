@@ -4,8 +4,8 @@
 
 use anyhow::Context as _;
 use gpui::{
-    AppContext as _, EntityInputHandler as _, HeadlessAppContext, PlatformInput, ScrollDelta,
-    ScrollEvent, point, px, size,
+    AppContext as _, EntityInputHandler as _, Focusable as _, HeadlessAppContext, PlatformInput,
+    ScrollDelta, ScrollEvent, point, px, size,
 };
 use ovid_app::fonts;
 use ovid_app::library::LibraryView;
@@ -40,7 +40,7 @@ fn main() -> anyhow::Result<()> {
         text.push('\n');
         length += ovid_markdown::count::count(sample).total();
     }
-    let folder = tempfile::tempdir()?;
+    let (folder, kept) = (tempfile::tempdir()?, tempfile::tempdir()?);
     let path = folder.path().join("long.md");
     std::fs::write(&path, &text)?;
     for n in 1..PIECES {
@@ -58,7 +58,7 @@ fn main() -> anyhow::Result<()> {
     cx.update(|cx| {
         gpui_kit::init(cx);
         fonts::load(cx);
-        cx.set_global(Store(Versions::new("/nowhere".into())));
+        cx.set_global(Store(Versions::new(kept.path().to_owned())));
         settings::change(cx, |s| s.shelves = true);
     });
     let started = Instant::now();
@@ -135,6 +135,58 @@ fn main() -> anyhow::Result<()> {
         }
         report(&format!("finding {words}"), times);
     }
+    // The same in the long piece.
+    let piece = cx.update(|cx| library.read(cx).shown().clone());
+    let field = cx.update_window(window.into(), |_, window, cx| {
+        library.update(cx, |view, cx| view.leave_panels(window, cx));
+        piece.update(cx, |piece, cx| piece.find(window, cx));
+        let panel = piece.read(cx).finding();
+        panel.map(|panel| panel.read(cx).fields()[0].clone())
+    })?;
+    let field = field.context("nothing to find words with")?;
+    let mut times: [Vec<Duration>; 4] = Default::default();
+    for n in 0..TIMES / 10 {
+        for (step, times) in times.iter_mut().enumerate() {
+            let key = Instant::now();
+            cx.update_window(window.into(), |_, window, cx| match step {
+                0 => field.update(cx, |f, cx| {
+                    let words = if n % 2 == 0 { "写" } else { "一" };
+                    f.set_value(words, window, cx);
+                }),
+                1 => piece.update(cx, |piece, cx| piece.find_next(window, cx)),
+                2 => editor.update(cx, |e, cx| {
+                    e.place_caret(middle, cx);
+                    e.replace_text_in_range(None, "字", window, cx);
+                }),
+                _ => editor.update(cx, |e, cx| {
+                    e.replace_all_found("画", cx);
+                }),
+            })?;
+            times.push(key.elapsed());
+        }
+        // So that they are there again.
+        cx.update_window(window.into(), |_, window, cx| {
+            window.focus(&editor.read(cx).focus_handle(cx), cx);
+            window.dispatch_action(Box::new(ovid_editor::actions::Undo), cx);
+        })?;
+        cx.run_until_parked();
+        let left = cx.update(|cx| editor.read(cx).count_found().1);
+        anyhow::ensure!(left > 0, "Undo brought nothing back");
+    }
+    for (what, times) in [
+        "what to find",
+        "the next one",
+        "a character meanwhile",
+        "all",
+    ]
+    .into_iter()
+    .zip(times)
+    {
+        report(what, times);
+    }
+    cx.update_window(window.into(), |_, window, cx| {
+        piece.update(cx, |piece, cx| piece.stop_finding(window, cx));
+    })?;
     // Down from the start, and back before the end is reached.
     for (what, step) in [("scrolling", 60.), ("scrolling fast", 900.)] {
         let mut times = vec![];

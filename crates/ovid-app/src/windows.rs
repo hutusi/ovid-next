@@ -2,11 +2,13 @@
 
 use crate::library::LibraryView;
 use crate::piece::PieceView;
+use crate::replace;
 use crate::settings::{self, Settings};
 use crate::theme::MAC_BUTTONS_AT;
 use crate::welcome::WelcomeView;
 use crate::{
-    ChooseFolder, EarlierVersions, Find, MoveToFolder, MoveToTrash, New, Open, Quit, Rename,
+    ChooseFolder, EarlierVersions, Find, FindInPiece, FindNext, FindPrevious, MoveToFolder,
+    MoveToTrash, New, Open, Quit, Rename,
 };
 use gpui::{
     AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Focusable as _,
@@ -55,7 +57,7 @@ impl Root {
     fn is_composing(&self, cx: &App) -> bool {
         match self {
             Self::Library(view) => view.read(cx).is_composing(cx),
-            Self::Piece(view) => view.read(cx).editor().read(cx).is_composing(),
+            Self::Piece(view) => view.read(cx).is_composing(cx),
             Self::Welcome => false,
         }
     }
@@ -390,6 +392,10 @@ pub fn handle_commands(cx: &mut App) {
     cx.on_action(|_: &New, cx| command(open_new, cx));
     cx.on_action(|_: &Open, cx| command(ask_and_open, cx));
     cx.on_action(|_: &Find, cx| command(find, cx));
+    cx.on_action(|_: &FindInPiece, cx| command(|cx| on_page(PieceView::find, cx), cx));
+    cx.on_action(|_: &FindNext, cx| command(|cx| on_page(PieceView::find_next, cx), cx));
+    cx.on_action(|_: &FindPrevious, cx| command(|cx| on_page(PieceView::find_previous, cx), cx));
+    cx.on_action(|_: &replace::Leave, cx| command(|cx| on_page(PieceView::stop_finding, cx), cx));
     cx.on_action(|_: &ChooseFolder, cx| command(choose_folder, cx));
     cx.on_action(|_: &EarlierVersions, cx| command(show_versions, cx));
     cx.on_action(|_: &Rename, cx| command(|cx| in_front(LibraryView::rename, cx), cx));
@@ -404,6 +410,21 @@ fn show_versions(cx: &mut App) {
             Root::Library(view) => view.update(cx, |view, cx| view.show_versions(window, cx)),
             Root::Piece(view) => view.update(cx, |view, cx| view.show_versions(window, cx)),
             Root::Welcome => {}
+        });
+    }
+}
+
+/// Do something on the page in front, once nothing else is in front of that.
+fn on_page(run: fn(&mut PieceView, &mut Window, &mut Context<PieceView>), cx: &mut App) {
+    if let Some(window) = cx.active_window() {
+        let _ = window.update(cx, |view, window, cx| {
+            let root = Root::of(view);
+            if let Root::Library(view) = &root {
+                view.update(cx, |view, cx| view.leave_panels(window, cx));
+            }
+            if let Some(page) = root.page(cx) {
+                page.update(cx, |page, cx| run(page, window, cx));
+            }
         });
     }
 }

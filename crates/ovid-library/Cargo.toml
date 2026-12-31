@@ -12,7 +12,7 @@ jiff = "1"
 notify = "9"
 ovid-markdown.workspace = true
 # For words in capital or small letters.
-regex = "1"
+regex.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

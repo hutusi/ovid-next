@@ -30,6 +30,8 @@ pub struct Focus {
     pub caret: usize,
     pub selection: Range<usize>,
     pub marked: Option<Range<usize>>,
+    /// Words that were found, and are drawn in the colour for that.
+    pub found: Option<Range<usize>>,
     /// The page is only read, so no syntax has to show.
     pub is_reading: bool,
     /// The lines that aren't dimmed, if the others are.
@@ -325,6 +327,31 @@ impl Page {
         Some((range.start, d))
     }
 
+    /// `line`, and Markdown's marks in it, such as the address of a link.
+    pub fn read(&mut self, buffer: &Buffer, line: usize) -> (String, Vec<Range<usize>>) {
+        let text = buffer.line_text(line);
+        let start = buffer.line_start(line);
+        let mut marks: Vec<Range<usize>> = vec![];
+        if let Some((block, d)) = self.decorated(buffer, line) {
+            let all = &d.decorations.marks;
+            let here = start..start + text.len();
+            let moved = |mark: &Mark| {
+                let r = &mark.range;
+                r.start - d.base + block..r.end - d.base + block
+            };
+            // No mark goes on to another line, but one can be in another.
+            let from = all.partition_point(|mark| moved(mark).start < here.start);
+            let to = all.partition_point(|mark| moved(mark).start < here.end);
+            for mark in all.get(from..to).unwrap_or_default() {
+                let end = marks.last().map_or(0, |mark| mark.end);
+                if let Some(mark) = within(&moved(mark), &here).filter(|mark| mark.end > end) {
+                    marks.push(mark.start.max(end)..mark.end);
+                }
+            }
+        }
+        (text, marks)
+    }
+
     /// Everything `line`'s layout depends on.
     pub(crate) fn spec(
         &mut self,
@@ -359,6 +386,8 @@ impl Page {
         if kind == LineKind::Blank {
             return spec;
         }
+        let found = focus.found.as_ref().and_then(|r| within(r, &here));
+        spec.looks.extend(found.map(|r| (r, Look::FOUND)));
         let removed = touching(&compared.removed, &here).iter();
         let removed = removed.filter_map(|r| within(r, &here));
         spec.looks.extend(removed.map(|r| (r, Look::REMOVED)));
@@ -518,6 +547,7 @@ mod tests {
             caret,
             selection: caret..caret,
             marked: None,
+            found: None,
             is_reading: false,
             lit: Some(0..=0),
         };

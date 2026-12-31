@@ -19,7 +19,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 /// How a stretch of text is set, as a set of flags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct Look(u8);
+pub struct Look(u16);
 
 impl Look {
     pub const STRONG: Look = Look(1);
@@ -32,6 +32,8 @@ impl Look {
     pub const TAG: Look = Look(1 << 6);
     /// Only in the earlier one of two versions.
     pub const REMOVED: Look = Look(1 << 7);
+    /// Words that were found, on a ground that takes another colour.
+    pub const FOUND: Look = Look(1 << 8);
 
     pub fn has(self, other: Look) -> bool {
         self.0 & other.0 == other.0
@@ -411,6 +413,29 @@ impl LaidLine {
         (baseline - self.metrics.size * 0.98, height)
     }
 
+    /// Draw what is under the line's code. It comes before what shows that something is
+    /// selected, or that would be hidden there.
+    pub fn paint_ground(&self, origin: Point<Pixels>, style: &PageStyle, window: &mut Window) {
+        for (i, row) in self.rows.iter().enumerate() {
+            let y = origin.y + px(self.metrics.row) * i as f32;
+            for chip in &self.chips {
+                let (a, b) = (chip.start.max(row.range.start), chip.end.min(row.range.end));
+                if a < b {
+                    let (x0, x1) = (self.x_in(i, a), self.x_in(i, b));
+                    let height = self.metrics.size * 1.35;
+                    let bounds = Bounds::new(
+                        point(
+                            origin.x + px(x0 - 3.0),
+                            y + px((self.metrics.row - height) / 2.0),
+                        ),
+                        size(px(x1 - x0 + 6.0), px(height)),
+                    );
+                    window.paint_quad(fill(bounds, style.colors.code).corner_radii(px(4.0)));
+                }
+            }
+        }
+    }
+
     /// Draw the line with the column's left edge and the first row's top at
     /// `origin`.
     pub fn paint(
@@ -444,21 +469,6 @@ impl LaidLine {
         }
         for (i, row) in self.rows.iter().enumerate() {
             let y = origin.y + row_height * i as f32;
-            for chip in &self.chips {
-                let (a, b) = (chip.start.max(row.range.start), chip.end.min(row.range.end));
-                if a < b {
-                    let (x0, x1) = (self.x_in(i, a), self.x_in(i, b));
-                    let height = self.metrics.size * 1.35;
-                    let bounds = Bounds::new(
-                        point(
-                            origin.x + px(x0 - 3.0),
-                            y + px((self.metrics.row - height) / 2.0),
-                        ),
-                        size(px(x1 - x0 + 6.0), px(height)),
-                    );
-                    window.paint_quad(fill(bounds, style.colors.code).corner_radii(px(4.0)));
-                }
-            }
             for (x, shaped) in &row.pieces {
                 let at = point(origin.x + px(self.inset + x), y + px(top(shaped)));
                 let _ = shaped.paint(at, row_height, TextAlign::Left, None, window, cx);
@@ -691,6 +701,7 @@ impl Setter<'_> {
     fn color(&self, look: Look) -> Hsla {
         let colors = &self.colors;
         match self.kind {
+            _ if look.has(Look::FOUND) => colors.sheet,
             _ if look.has(Look::MARK) || look.has(Look::REMOVED) => colors.faint,
             _ if look.has(Look::LINK) || look.has(Look::TAG) => colors.link,
             LineKind::Quote => colors.muted,

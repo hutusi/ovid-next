@@ -44,6 +44,7 @@ things the app doesn't use yet: `alerts`, `format` and `outline`.
 | `script.rs` | Which font each character takes |
 | `words.rs` | Where words begin and end, in Chinese too |
 | `compare.rs` | What differs between two versions, as one text |
+| `search.rs` | Where words are on the page, and putting others in their place |
 | `element.rs` | Painting, and the mouse |
 
 ## Words used in the code
@@ -91,6 +92,16 @@ the same page, on a text with both in it: `Comparison` says which parts only one
 them has, and those are struck out or have a ground. Marks that have changed show.
 Nothing can be written there, because that text is no piece.
 
+While words are looked for (`Editor::look_for`), the whole piece is searched after
+each change of the text: 100,000 字 take about 10 ms. Markdown's marks are left out,
+whether the page shows them or not. Words with a mark in the middle, as where
+something bold ends, are found, but not replaced. Nor is anything that the parser
+doesn't take for text (`ovid_markdown::words`): addresses and their names, the number of
+a list, the line below the head of a table, front matter. So no replacement takes away
+what a piece is built of. New words can still add to it, as "1" does in the place of "x"
+in `x. first`. The parser is asked for the whole piece, once words are to be replaced.
+Which of the places found the writer is at is no more than what is selected.
+
 Lines that are not on screen are not laid out. The scroll position is a line and
 a distance from its top, so an edit further up doesn't move what is being read.
 
@@ -118,6 +129,12 @@ something else than its file did, so a found line is looked for once more on the
 page (`Line::place_in`). Either exactly the words that were found are selected
 then, or nothing. The field is GPUI Kit's. What an input method shows there isn't
 looked for, and until the word is done no key does anything else.
+
+**Find in a piece** (`replace.rs`) is a panel in front of the page. The page does the
+work (`search.rs` in the editor): the panel tells it what to look for, and says what
+it has found. The rules for its fields are those of Find. Undo there takes back what
+was replaced, on the page, as long as that is the last change of the page, and until
+something is typed in a field again.
 
 The library shows one piece, a `PieceView`, and keeps those that were edited:
 they may have unsaved words, and undo still works when the writer comes back.
@@ -203,6 +220,7 @@ once: each holds a lock, and only one that is alone takes what it finds.
 | `ovid-app/tests/files/main.rs` | A piece and its file: saving, conflicts, closing |
 | `ovid-app/tests/files/library.rs` | The library, and which window a file is shown in |
 | `ovid-app/tests/files/find.rs` | Find, and what each thing it finds leads to |
+| `ovid-app/tests/files/replace.rs` | Finding words in a piece, and replacing them |
 | `ovid-app/tests/files/moving.rs` | Renaming, moving and trashing pieces, and taking it back |
 | `ovid-app/tests/files/versions.rs` | Earlier versions: what is kept, and where it goes |
 | `ovid-app/tests/files/any_order.rs` | All of that in random order, with saves left halfway and Ovid ending at any moment |

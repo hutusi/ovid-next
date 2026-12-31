@@ -2,6 +2,7 @@
 
 use crate::compare::Comparison;
 use crate::page::{Focus, Page};
+use crate::search::Search;
 use crate::style::{LineKind, PageStyle};
 use crate::{element::EditorElement, words};
 use actions::*;
@@ -187,6 +188,10 @@ pub struct Editor {
     pub(crate) selected: Vec<Bounds<Pixels>>,
     /// The same for what was added, if it shows two versions.
     pub(crate) added: Vec<Bounds<Pixels>>,
+    /// The same for the words found, and for those of them that are selected.
+    pub(crate) found: Vec<Bounds<Pixels>>,
+    pub(crate) found_here: Vec<Bounds<Pixels>>,
+    pub(crate) search: Option<Search>,
     pub(crate) caret_on: bool,
     pub(crate) placeholder: Option<SharedString>,
     blink: Option<Task<()>>,
@@ -196,6 +201,11 @@ pub struct Editor {
 
 /// The space above the first line.
 pub(crate) const PAD_TOP: f32 = 36.0;
+
+/// How far from the edges of the view the caret stays while something is looked
+/// for: the panel for that is in front of the top of the page. That much is above
+/// the first line then, too, or nothing could bring it out from behind the panel.
+const BELOW_PANEL: f32 = 120.0;
 
 /// How much of what comes before the first difference is in view.
 const BEFORE_CHANGE: f32 = 160.0;
@@ -255,6 +265,9 @@ impl Editor {
             drag: None,
             selected: vec![],
             added: vec![],
+            found: vec![],
+            found_here: vec![],
+            search: None,
             caret_on: true,
             placeholder: None,
             blink: None,
@@ -318,6 +331,11 @@ impl Editor {
     /// not text yet: it may still take it all back.
     pub fn is_composing(&self) -> bool {
         self.marked.is_some()
+    }
+
+    /// Another number after every change of the text, undo included.
+    pub fn revision(&self) -> u64 {
+        self.buffer.revision()
     }
 
     /// The text to put in the file, and which state of the page it is. What
@@ -393,6 +411,7 @@ impl Editor {
             caret: self.caret,
             selection: self.selection(),
             marked: self.marked.clone(),
+            found: self.found_here(),
             is_reading: self.is_comparison,
             lit: self.style.dims_others.then(|| self.paragraphs()),
         }
@@ -422,7 +441,7 @@ impl Editor {
     // Changing the text.
 
     /// Follow a change the buffer has made.
-    fn text_changed(&mut self, change: TextChange, cx: &mut Context<Self>) {
+    pub(crate) fn text_changed(&mut self, change: TextChange, cx: &mut Context<Self>) {
         let buffer = &self.buffer;
         // A drag started at a place in the old text.
         self.drag = None;
@@ -445,6 +464,7 @@ impl Editor {
         buffer.map_offsets_before(revision, &mut start);
         self.top.line = buffer.line_of(start[0]);
         self.pin_top();
+        self.look_again();
         cx.emit(EditorEvent::Changed);
     }
 
@@ -473,7 +493,7 @@ impl Editor {
     }
 
     /// Replace `range` as an undo step of its own.
-    fn replace(&mut self, range: Range<usize>, with: &str, cx: &mut Context<Self>) {
+    pub(crate) fn replace(&mut self, range: Range<usize>, with: &str, cx: &mut Context<Self>) {
         self.buffer.commit_group();
         self.splice(range, with, cx);
         self.buffer.commit_group();
@@ -1027,7 +1047,11 @@ impl Editor {
             }
         }
         if self.top.line == 0 {
-            self.top.y = self.top.y.max(-PAD_TOP);
+            let above = match self.search {
+                Some(_) => BELOW_PANEL,
+                None => PAD_TOP,
+            };
+            self.top.y = self.top.y.max(-above);
         }
         self.pin_top();
     }
@@ -1037,12 +1061,15 @@ impl Editor {
         self.top_start = (self.buffer.revision(), start);
     }
 
-    /// The caret's line, how far down in it the caret's row is, and how high.
+    /// The caret's line, how far down in it the caret's row is, and how high. Where
+    /// something found is selected it is the row that this begins in: the caret is
+    /// at the end of it, and that can be the start of the next row.
     pub(crate) fn caret_row(&mut self, ts: &WindowTextSystem) -> (usize, f32, f32) {
-        let line = self.buffer.line_of(self.caret);
+        let caret = self.found_here().map_or(self.caret, |found| found.start);
+        let line = self.buffer.line_of(caret);
         let laid = self.laid(line, ts);
         let start = self.buffer.line_start(line);
-        let (row, _) = laid.caret(self.caret - start, self.upstream);
+        let (row, _) = laid.caret(caret - start, self.upstream);
         let height = laid.metrics.row;
         (line, self.above(line) + row as f32 * height, height)
     }
@@ -1060,32 +1087,28 @@ impl Editor {
     pub(crate) fn follow_caret(&mut self, ts: &WindowTextSystem) {
         self.settle(ts);
         let (line, from, height) = self.caret_row(ts);
-        let margin = height.min(self.view.height / 4.0);
-
-        if line < self.top.line || (line == self.top.line && from - margin < self.top.y) {
-            self.top = Top {
-                line,
-                y: from - margin,
-            };
-            self.settle(ts);
-            return;
-        }
-        // How far below the view's top the row ends. A caret far down is
-        // reached from its own line, not by measuring all between.
-        let limit = self.view.height - margin;
-        let mut bottom = from + height - self.top.y;
+        let margin = match self.search {
+            Some(_) => BELOW_PANEL,
+            None => height,
+        };
+        // Where the row is from the view's top. A caret far down is reached from its
+        // own line, not by measuring all between.
+        let limit = self.view.height - margin.min(self.view.height / 4.0) - height;
+        let mut y = from - self.top.y;
         let mut above = self.top.line;
-        while above < line && bottom <= limit {
-            bottom += self.height(above, ts);
+        while above < line && y <= limit {
+            y += self.height(above, ts);
             above += 1;
         }
-        if bottom > limit {
-            self.top = Top {
-                line,
-                y: from + height - limit,
-            };
-            self.settle(ts);
-        }
+        let y = if line < self.top.line || y < margin {
+            margin
+        } else if y > limit {
+            limit
+        } else {
+            return;
+        };
+        self.top = Top { line, y: from - y };
+        self.settle(ts);
     }
 
     /// The caret position nearest to a point, `x` from the column's left

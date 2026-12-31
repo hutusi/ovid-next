@@ -130,6 +130,9 @@ than it is worth. Don't add any without a case from real use; a comment will do.
 - If another app writes to the same file while Find is open, the pick can go to
   the line that has come to that place. A letter whose accent is stored apart is
   left out when only the letter was looked for.
+- While words are looked for in a piece, those an input method shows on the page are lit
+  and counted if they are the same, as `pin` is on the way to 拼. Nothing can be done
+  with them: every command waits until the word is done, and then they are gone.
 - What was undone can't be redone after another app's change has been shown.
 - Two new pieces that begin with the same words and get their files in the same
   moment, as they can after a crash, want the same name. The second one gets another
@@ -153,6 +156,15 @@ than it is worth. Don't add any without a case from real use; a comment will do.
   asks when something is written there.
 - A paragraph and a quote right below it, with no blank line between them, become
   one quote when the paragraph is quoted. Quote again takes the marks off both.
+- With `[Go]: address` in the piece, putting "Go" in place of "Rust" makes a link of
+  `[Rust]`, if it was only text in brackets, even within the words of another link.
+- With `。` in the place of `.`, `1\.` becomes `1\。`, and a website shows the backslash.
+- For a replacement, a web address with nothing around it ends at brackets within
+  brackets, and at a dash like `–`. What comes after that counts as words.
+- In the smallest window, with the largest text, a heading's words that were found and
+  go on in the next row can be cut off at the bottom. With a long message there as well,
+  what was found can be behind the panel.
+- Words that are selected with a tab between them are looked for without it.
 - ⌘K on `[words]`, with `[words]: address` somewhere else in the piece, makes a link
   of it as if it were only text in brackets. A command sees no more than the paragraph.
 - "Use the other" takes the file as it is then, even if it has changed again

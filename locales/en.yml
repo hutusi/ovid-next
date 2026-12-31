@@ -16,6 +16,9 @@ menu:
   paste: Paste
   select_all: Select All
   find: Find or Do Anything…
+  find_in_piece: Find in This Piece…
+  find_next: Find Next
+  find_previous: Find Previous
   view: View
   shelves: Folders and Tags
   focus: Focus
@@ -86,6 +89,14 @@ find:
   light: Switch to light
   dark: Switch to dark
   write: "New piece “%{words}”"
+replace:
+  what: Find in this piece
+  with: Replace with
+  none: None
+  found: "%{all} found"
+  at: "%{n} of %{all}"
+  one: Replace
+  all: All
 welcome:
   where: Where should your writing live?
   files: Ovid keeps every piece as a plain Markdown file on your Mac. You can open the files in any other app, and move them whenever you like.

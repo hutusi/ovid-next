@@ -10,7 +10,7 @@ folders and tags beside that. ⌘P finds anything in it. What isn't saved surviv
 a crash, and what a piece said before can be brought back. Still to come:
 
 - The rest of a piece's menu: a tag and a copy
-- Find and replace, an insert menu, information about a piece
+- An insert menu, information about a piece
 - Images, shown and pasted. They go along when a piece moves to another folder.
   Code, tables and formulas as text
 - Preferences

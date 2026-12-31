@@ -12,6 +12,7 @@ pub mod gist;
 pub mod outline;
 pub mod tags;
 pub mod tree;
+pub mod words;
 
 pub use front_matter::{front_matter, FrontMatter, FrontMatterKind};
 use pulldown_cmark::{BlockQuoteKind, Event, Options, Parser, Tag};

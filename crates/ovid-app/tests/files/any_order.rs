@@ -2,6 +2,7 @@
 
 use super::versions::said;
 use super::*;
+use gpui::Focusable as _;
 use ovid_library::file::{Expected, Version};
 use proptest::prelude::*;
 use proptest::test_runner::{TestCaseError, TestRunner};
@@ -40,6 +41,10 @@ enum Step {
     Choose(Option<usize>),
     /// Press one of the answers there are, if any.
     Press(usize),
+    /// Look for these words, to put the others in their place.
+    Find(&'static str, &'static str),
+    /// Press a button of the panel for that, if it is open.
+    Replace(&'static str),
     /// Go back to one of the latest versions.
     GoBack(&'static str),
     Close,
@@ -77,6 +82,12 @@ fn step() -> impl Strategy<Value = Step> {
         2 => Just(Step::CatchUp),
         3 => prop::option::weighted(0.8, 0usize..2).prop_map(Step::Choose),
         3 => (0usize..3).prop_map(Step::Press),
+        2 => (
+            prop::sample::select(vec!["写", "a", "原", "别处"]),
+            prop::sample::select(vec!["画", "", "写作", "# "]),
+        ).prop_map(|(words, with)| Step::Find(words, with)),
+        3 => prop::sample::select(vec!["replace_one", "replace_all", "leave_replace"])
+            .prop_map(Step::Replace),
         2 => prop::sample::select(vec!["version 1", "version 2"]).prop_map(Step::GoBack),
         1 => Just(Step::Close),
         2 => any::<bool>().prop_map(|told| Step::End { told }),
@@ -214,6 +225,37 @@ impl Model {
             .view
             .read_with(&self.cx, |v, _| v.path().unwrap().to_owned());
         assert!(said(&self.versions, &path).contains(&before));
+    }
+
+    fn find(&mut self, words: &'static str, with: &'static str) {
+        self.view.update_in(&mut self.cx, |v, window, cx| {
+            // As above.
+            if v.is_composing(cx) {
+                return;
+            }
+            v.find(window, cx);
+            let fields = v.finding().unwrap().read(cx).fields().map(Clone::clone);
+            for (field, text) in fields.iter().zip([words, with]) {
+                field.update(cx, |f, cx| f.set_value(text, window, cx));
+            }
+            // The writer goes on writing while the panel is open.
+            window.focus(&v.editor().focus_handle(cx), cx);
+        });
+    }
+
+    fn replace(&mut self, button: &'static str) {
+        self.cx.run_until_parked();
+        if self.cx.debug_bounds(button).is_none() {
+            return;
+        }
+        let state = |v: &PieceView, cx: &gpui::App| {
+            let e = v.editor().read(cx);
+            (e.is_composing(), e.text())
+        };
+        let (composes, before) = self.view.read_with(&self.cx, state);
+        press(button, &mut self.cx);
+        let (_, after) = self.view.read_with(&self.cx, state);
+        assert!(!composes || after == before, "a word was not left alone");
     }
 
     fn catch_up(&mut self) {
@@ -378,6 +420,7 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
     }
     let (journals, kept) = (TempDir::new().unwrap(), TempDir::new().unwrap());
     let mut single = TestAppContext::single();
+    single.update(gpui_kit::init);
     let versions = keep_versions(kept.path(), &mut single);
     let first = !matches!(start, Start::Untitled | Start::InLibrary);
     let first = first.then_some(paths[0].as_path());
@@ -457,6 +500,8 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
                     model.press(answer);
                 }
             }
+            Step::Find(words, with) => model.find(words, with),
+            Step::Replace(button) => model.replace(button),
             Step::GoBack(version) => model.go_back(version),
             Step::Close => closes = may_close(&model.view, &mut model.cx),
             Step::End { told } => model = model.end(told)?,
