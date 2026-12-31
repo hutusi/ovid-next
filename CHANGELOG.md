@@ -65,6 +65,8 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
 
 - The line you are on stays where it is when the window gets another width or the
   text another size. It could end up out of view.
+- ⌘B and ⌘I change only the words you select. If some of them are bold already, they
+  become one bold phrase. Nothing happens if a link, an image or other marks would break.
 - ⌘B and ⌘I put marks only where they work. Between a letter and punctuation `**`
   does nothing, which is common in Chinese, so the punctuation at the ends of what is
   selected stays outside there: `说“**你好**”吧`.

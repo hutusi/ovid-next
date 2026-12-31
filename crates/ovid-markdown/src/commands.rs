@@ -619,13 +619,6 @@ fn holders<'a>(spans: &'a [Styled], segs: &[Range<usize>]) -> Vec<Option<&'a Sty
     out
 }
 
-/// Those of `spans` with this style, in the order that `holders` needs.
-fn of_style(style: Inline, mut spans: Vec<Styled>) -> Vec<Styled> {
-    spans.retain(|sp| sp.style == style);
-    spans.sort_by_key(|sp| (sp.outer.start, std::cmp::Reverse(sp.outer.end)));
-    spans
-}
-
 /// Deletions of `ranges` (region offsets), merged where they touch.
 fn deletions(mut ranges: Vec<Range<usize>>, base: usize) -> Vec<TextEdit> {
     ranges.retain(|r| !r.is_empty());
@@ -784,22 +777,17 @@ fn around(range: Range<usize>, open: &str, close: &str) -> Vec<TextEdit> {
     }
 }
 
-/// `words` with all of the inline code that they are in: marks in it would be
-/// code too. There is no place for any if it goes on in another line.
+/// `range` together with all of those `spans` that it overlaps.
 ///
 /// This looks at every span for each line, which only takes long with thousands
-/// of lines that all have code in them.
-fn out_of_code(
-    spans: &[Styled],
-    line: Range<usize>,
-    mut words: Range<usize>,
-) -> Option<Range<usize>> {
-    for code in spans.iter().filter(|s| s.style == Inline::Code) {
-        if code.outer.start < words.end && words.start < code.outer.end {
-            words = words.start.min(code.outer.start)..words.end.max(code.outer.end);
+/// of lines that all have some.
+fn with_all<'a>(spans: impl Iterator<Item = &'a Styled>, mut range: Range<usize>) -> Range<usize> {
+    for Styled { outer, .. } in spans {
+        if outer.start < range.end && range.start < outer.end {
+            range = range.start.min(outer.start)..range.end.max(outer.end);
         }
     }
-    (line.start <= words.start && words.end <= line.end).then_some(words)
+    range
 }
 
 /// `words` without the punctuation at an end that has a letter right outside:
@@ -826,33 +814,77 @@ fn off_punctuation(region: &str, words: Range<usize>) -> Range<usize> {
     start..start + inner.len()
 }
 
-/// What gives `segs` the style, without the marks that wouldn't: next to a
-/// letter they don't work around code, for one, and would only be more text.
-fn marks(style: Inline, region: &str, base: usize, segs: &[&Range<usize>]) -> Vec<TextEdit> {
-    let mut edits = vec![];
-    // The text as it would be, and where the segments are in it.
-    let mut text = String::new();
-    let mut marked = vec![];
-    let mut done = 0;
-    for seg in segs {
-        let words = region.get((*seg).clone()).unwrap_or_default();
-        let (open, close) = delimiters(style, words);
-        text += region.get(done..seg.start).unwrap_or_default();
-        text += &open;
-        marked.push(text.len()..text.len() + words.len());
-        text += words;
-        text += &close;
-        done = seg.end;
-        edits.push(around(seg.start + base..seg.end + base, &open, &close));
+/// What one reads of `text`: each character, and whatever else there is, with
+/// its place and whether it is bold, italic and struck out.
+fn reading(text: &str) -> Vec<(usize, String, [bool; 3])> {
+    let mut on = vec![];
+    let mut out = vec![];
+    for (event, r) in Parser::new_ext(text, dialect_options()).into_offset_iter() {
+        let styles = [Inline::Bold, Inline::Italic, Inline::Strike].map(|s| on.contains(&s));
+        match event {
+            Event::Start(Tag::Strong) => on.push(Inline::Bold),
+            Event::Start(Tag::Emphasis) => on.push(Inline::Italic),
+            Event::Start(Tag::Strikethrough) => on.push(Inline::Strike),
+            Event::End(TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough) => {
+                on.pop();
+            }
+            Event::Text(t) => {
+                let chars = t.char_indices();
+                out.extend(chars.map(|(i, c)| (r.start + i, c.to_string(), styles)));
+            }
+            _ => out.push((r.start, format!("{event:?}"), styles)),
+        }
     }
-    text += region.get(done..).unwrap_or_default();
-    let spans = of_style(style, styled_spans(&text));
-    let work = holders(&spans, &marked).into_iter();
-    let edits = edits.into_iter().zip(work);
-    edits
-        .filter(|(_, by)| by.is_some())
-        .flat_map(|(e, _)| e)
-        .collect()
+    out
+}
+
+/// What gives `words` the style, if it does that and nothing else. Marks that
+/// don't work, as between a letter and the backtick of code, are only more text,
+/// and others would break an image, a link or marks that are there already.
+fn marks(
+    style: Inline,
+    region: &str,
+    base: usize,
+    spans: &[Styled],
+    words: &Range<usize>,
+) -> Option<Vec<TextEdit>> {
+    let (before, rest) = region.split_at(words.start);
+    let (text, after) = rest.split_at(words.len());
+    let (open, close) = delimiters(style, text);
+    let mut edits = around(words.start + base..words.end + base, &open, &close);
+    // In code, all marks are text: that is what it is for.
+    if style == Inline::Code {
+        return Some(edits);
+    }
+    // One pair does for all of the words.
+    let same = spans.iter().filter(|s| s.style == style);
+    let inside = same.filter(|s| words.start <= s.outer.start && s.outer.end <= words.end);
+    let inside = deletions(inside.flat_map(Styled::delimiters).collect(), base);
+    edits.splice(1..1, inside);
+    let out = Outcome {
+        edits,
+        anchor: 0,
+        caret: 0,
+    };
+    let (_, marked) = out.splice(region, base)?;
+
+    // Their line is enough to see what the marks do, with whatever goes on in
+    // it from another one. If it is indented, it would be code by itself.
+    let line = before.rfind('\n').map_or(0, |i| i + 1)
+        ..after.find('\n').map_or(region.len(), |i| words.end + i);
+    let line = with_all(spans.iter(), line);
+    let before = region.get(line.start..words.start)?.trim_start();
+    let after = region.get(words.end..line.end)?;
+    let was = reading(&format!("{before}{text}{after}"));
+    let is = reading(&format!("{before}{marked}{after}"));
+    let marked = before.len() + open.len()..before.len() + marked.len() - close.len();
+    let only_that = was.len() == is.len()
+        && was.iter().zip(&is).all(|((_, what, had), (at, now, has))| {
+            let mut wanted = *had;
+            wanted[style as usize] |= marked.contains(at);
+            what == now && wanted == *has
+        });
+    only_that.then_some(out.edits)
 }
 
 fn link(region: &str, base: usize, lines: &[Line], sel: &Range<usize>) -> Option<Outcome> {
@@ -889,7 +921,11 @@ fn link(region: &str, base: usize, lines: &[Line], sel: &Range<usize>) -> Option
         }
     }
     let spans = styled_spans(region);
-    words = out_of_code(&spans, line.start - base..line.end() - base, words)?;
+    // Marks in inline code would be code too, so all of it is taken.
+    words = with_all(spans.iter().filter(|s| s.style == Inline::Code), words);
+    if words.start < line.start - base || line.end() - base < words.end {
+        return None;
+    }
     // One doesn't see whether the marks around the words are selected.
     for span in spans {
         if words.start <= span.inner.start && span.inner.end <= words.end {
@@ -954,9 +990,15 @@ fn toggle_inline(
         };
         let mut words = words_in(region, ls + a.content, s..e);
         if style != Inline::Code {
-            let Some(all) = out_of_code(&spans, ls..le, words) else {
+            // Marks in inline code would be code too, so all of it is taken, and
+            // so is all of what has the style already in a part of the words.
+            let holds = |s: &Styled| s.outer.start <= words.start && words.end <= s.outer.end;
+            let is_taken = |s: &&Styled| s.style == Inline::Code || s.style == style && !holds(s);
+            let all = with_all(spans.iter().filter(is_taken), words.clone());
+            // Each line has its own marks.
+            if all.start < ls || le < all.end {
                 continue;
-            };
+            }
             words = off_punctuation(region, all);
         }
         if empty || !words.is_empty() {
@@ -964,8 +1006,10 @@ fn toggle_inline(
         }
     }
     let seg0 = segs.first().cloned()?;
-    let spans = of_style(style, spans);
-    let held = holders(&spans, &segs);
+    let mut same = spans.clone();
+    same.retain(|sp| sp.style == style);
+    same.sort_by_key(|sp| (sp.outer.start, std::cmp::Reverse(sp.outer.end)));
+    let held = holders(&same, &segs);
     let (open0, _) = delimiters(style, region.get(seg0.clone()).unwrap_or_default());
     // A pair just inserted with nothing typed in it (`**|**`): the runs of
     // the delimiter character on each side say whether it holds the style.
@@ -1001,8 +1045,8 @@ fn toggle_inline(
         }
         _ => {
             let without = segs.iter().zip(&held).filter(|(_, by)| by.is_none());
-            let without: Vec<_> = without.map(|(seg, _)| seg).collect();
-            marks(style, region, base, &without)
+            let new = without.filter_map(|(words, _)| marks(style, region, base, &spans, words));
+            new.flatten().collect()
         }
     };
     // All that can have the style has it.
@@ -1211,26 +1255,66 @@ mod tests {
             ("{《书》}里", "**{《书}**》里"),
             ("他{“‘好’”}说", "他“**{‘好’}**”说"),
             ("用{C#}写", "用**{C}**#写"),
-            ("看{[这里](a)}。", "看{[这里](a)}。"),
-            // One of its words is bold, and wouldn't be any more.
-            ("用{你**好**吧}了", "用{你**好**吧}了"),
+            ("他说{\"你好\"}吧", "他说\"**{你好}**\"吧"),
         ] {
             assert_eq!(run(Command::Bold, before), after);
         }
         assert_eq!(run(Command::Bold, "他说{“**你好**”}吧"), "他说“{你好}”吧");
     }
 
+    #[test]
+    fn a_style_breaks_nothing_around_it() {
+        for text in [
+            "看{[这里](a)}。",
+            "看{![图](a)}。",
+            "看{<https://a.b>}。",
+            "看{&amp;}。",
+            "{看[这}里](a)。",
+        ] {
+            assert_eq!(run(Command::Bold, text), text);
+        }
+        assert_eq!(
+            run(Command::Italic, "**bold {words** after}"),
+            "**bold {words** after}"
+        );
+        // Next to spaces, all of this works.
+        assert_eq!(run(Command::Bold, "看 {![图](a)}。"), "看 **{![图](a)}**。");
+    }
+
+    #[test]
+    fn what_is_bold_in_part_becomes_one() {
+        for (before, after) in [
+            ("用{你**好**吧}了", "用**{你好吧}**了"),
+            ("- {**重点**：说明}", "- **{重点：说明}**"),
+            ("**bold {words** after}", "**{bold words after}**"),
+            ("{a __b__ **c** d}", "**{a b c d}**"),
+        ] {
+            assert_eq!(run(Command::Bold, before), after);
+        }
+        assert_eq!(run(Command::Bold, "用**{你好吧}**了"), "用{你好吧}了");
+    }
+
     /// With all of the paragraph, as the page gives it.
     #[test]
-    fn code_over_two_lines_is_left_alone() {
-        let text = "看`一\n二`。";
-        for words in ["一", "二", "`一\n二`"] {
+    fn what_goes_on_in_the_next_line_is_left_alone() {
+        let made = |command, text: &str, words: &str| {
             let at = text.find(words).unwrap();
+            apply(command, text, 0, at, at + words.len(), &[]).map(|out| out.edits)
+        };
+        for words in ["一", "二", "`一\n二`"] {
             for command in [Command::Link, Command::Bold, Command::Italic] {
-                let made = apply(command, text, 0, at, at + words.len(), &[]);
-                assert_eq!(made, None, "{command:?} of {words}");
+                assert_eq!(
+                    made(command, "看`一\n二`。", words),
+                    None,
+                    "{command:?} of {words}"
+                );
             }
         }
+        // This isn't in the code, but by itself its line looks as if it were.
+        assert_eq!(made(Command::Bold, "`一\n二`看`三`吧", "三"), None);
+        assert_eq!(made(Command::Bold, "**一\n二** 三", "二** 三"), None);
+        let italic = made(Command::Italic, "**一\n二三** 四", "三").unwrap();
+        assert_eq!(italic.len(), 2);
     }
 
     #[test]
@@ -1639,24 +1723,29 @@ mod tests {
             }
         }
 
-        /// All marks that a style brings along are marks and not text, and
-        /// the second time they are gone again.
+        /// A style changes how the selected words look, and nothing else that
+        /// one reads. Without any others there, the second time it is gone again.
         #[test]
-        fn marks_work_or_are_left_out(
+        fn a_style_changes_only_the_selected_words(
             parts in prop::collection::vec(prop::sample::select(vec![
-                "好", "写作", "word", "é", "7", "，", "。", "“", "”", "《", "》", "(", ")", "#", "\"",
-                "-", " ", "\n", "`code`", "`a\nb`", "[这里](a)", "&amp;", "😀",
+                "好", "写|作", "word", "é", "7", "，", "。", "“", "”", "《", "》", "(", ")", "#", "\"",
+                "7-8", " ", "\n", "`|code|`", "`|a\nb|`", "[|这里|](a)", "&amp;", "😀", "**|粗|字|**",
+                "*|斜|体|*", "~~|删|~~", "![|图|](b)", "<|https://a.b|>",
             ]), 1..10),
-            a in 0usize..30, b in 0usize..30,
+            a in any::<prop::sample::Index>(), b in any::<prop::sample::Index>(),
             (style, cmd) in prop::sample::select(vec![
                 (Inline::Bold, Command::Bold),
                 (Inline::Italic, Command::Italic),
                 (Inline::Strike, Command::Strikethrough),
             ]),
         ) {
-            let text = parts.concat();
-            let (a, b) = (snap(&text, a), snap(&text, b));
-            if a == b {
+            // The selection doesn't begin or end in the middle of any marks.
+            let atoms: Vec<&str> = parts.iter().flat_map(|p| p.split('|')).collect();
+            let text = atoms.concat();
+            let place = |i: prop::sample::Index| atoms[..i.index(atoms.len() + 1)].concat().len();
+            let (a, b) = (place(a), place(b));
+            // Four spaces make code, which the page leaves out.
+            if a == b || text.contains("    ") {
                 return Ok(());
             }
             // With all of the text, as the page gives it.
@@ -1667,10 +1756,19 @@ mod tests {
                 text.replace_range(range, &with);
                 Some((text, out.anchor, out.caret))
             };
-            if let Some((once, a, b)) = run(&text, a, b) {
-                let spans = of_style(style, styled_spans(&once));
-                let marks = spans.iter().flat_map(Styled::delimiters);
-                prop_assert_eq!(once.len() - text.len(), marks.map(|m| m.len()).sum::<usize>());
+            let Some((once, a, b)) = run(&text, a, b).filter(|(t, ..)| t.len() > text.len()) else {
+                return Ok(());
+            };
+            let (before, after) = (reading(&text), reading(&once));
+            prop_assert_eq!(before.len(), after.len(), "{:?} became {:?}", text, once);
+            for ((_, what, had), (at, now, has)) in before.iter().zip(&after) {
+                prop_assert_eq!(what, now, "{:?} became {:?}", text, once);
+                let mut wanted = *had;
+                // Where they don't work, nothing changes.
+                wanted[style as usize] |= has[style as usize] && (a.min(b)..a.max(b)).contains(at);
+                prop_assert_eq!(&wanted, has, "{} in {:?}, which became {:?}", now, text, once);
+            }
+            if !before.iter().any(|(.., had)| had.contains(&true)) {
                 prop_assert_eq!(run(&once, a, b).map(|(t, ..)| t), Some(text));
             }
         }
