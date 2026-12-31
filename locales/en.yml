@@ -31,6 +31,12 @@ page:
   characters: "%{n} 字"
   dim: Dim other paragraphs
   leave_focus: Leave focus
+format:
+  bold: B
+  italic: I
+  link: Link
+  heading: Heading
+  quote: Quote
 library:
   everything: Everything
   folders: Folders

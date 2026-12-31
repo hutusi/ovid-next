@@ -1,5 +1,6 @@
 //! One piece: its page, and getting it into its file.
 
+use crate::format;
 use crate::library;
 use crate::settings::{self, Settings};
 use crate::theme::{CORNER, MAC_BUTTONS, Theme, title_bar};
@@ -748,7 +749,14 @@ impl Render for PieceView {
             .flex_col()
             .on_action(cx.listener(Self::on_save))
             .child(self.header(beside_list, theme, cx))
-            .child(div().flex_1().min_h_0().child(self.editor.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .child(self.editor.clone())
+                    .child(format::buttons_at_words(self.editor.clone(), theme)),
+            )
             .child(self.footer(theme, cx))
     }
 }

@@ -3,6 +3,7 @@
 pub mod ask;
 pub mod find;
 pub mod fonts;
+mod format;
 pub mod library;
 pub mod piece;
 pub mod settings;

@@ -31,6 +31,12 @@ page:
   characters: "%{n} 字"
   dim: 淡化其他段落
   leave_focus: 退出专注
+format:
+  bold: B
+  italic: I
+  link: 链接
+  heading: 标题
+  quote: 引用
 library:
   everything: 全部
   folders: 文件夹

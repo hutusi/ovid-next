@@ -34,6 +34,9 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
   the page is left, and every paragraph but the one you are in is dimmed. A list, a
   quote or a piece of code counts as one paragraph. A switch turns the dimming off.
   Focus is for every window, and Ovid opens in it again if you left it on.
+- **Buttons at selected words**: bold, italic, a link, a heading or a quote.
+  Pressing one again takes it back, except for a link. A quote is always of whole
+  paragraphs. There are none for code, where the marks would be part of it.
 - **Files from anywhere else** open in a window of their own. A file that is
   opened and saved without a change keeps every byte.
 - **Writing in Chinese**: input methods work in the page, no comma or closing

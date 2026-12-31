@@ -4,6 +4,7 @@
 mod any_order;
 mod find;
 mod focus;
+mod format;
 mod library;
 mod many_pieces;
 mod moving;

@@ -80,7 +80,9 @@ only place that converts.
    its text, what kind of line it is, which marks show, and in Focus whether it is
    dimmed. `line.rs` sets it. A line whose description is unchanged is not set
    again.
-4. `element.rs` paints.
+4. `element.rs` paints. It also keeps where the selected rows are, for the buttons
+   beside them: `format.rs` in `ovid-app` is laid out after the page, in the same
+   frame.
 
 Lines that are not on screen are not laid out. The scroll position is a line and
 a distance from its top, so an edit further up doesn't move what is being read.
