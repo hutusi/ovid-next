@@ -3,6 +3,7 @@
 use super::library::{folder_with, shown};
 use super::moving::{TRASH, in_menu, start};
 use super::*;
+use gpui::{point, px, size};
 use ovid_app::{EarlierVersions, New, windows};
 
 /// What the versions of `piece` say, the newest first.
@@ -221,6 +222,22 @@ fn a_piece_that_moves_leaves_its_versions(cx: &mut TestAppContext) {
     press("version 2", cx);
     press("go_back", cx);
     assert_eq!(page(&piece, cx), "最早的");
+}
+
+/// In a narrow window there is no list that could be clicked instead.
+#[gpui::test]
+fn the_keys_choose_a_version_after_a_click_on_the_text(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "今天的")]);
+    let _kept = earlier(&folder.path().join("a.md"), &["最早的", "昨天的"], cx);
+    let (view, cx) = start(&folder, cx);
+    press("今天的", cx);
+    cx.simulate_resize(size(px(550.), px(600.)));
+    cx.dispatch_action(EarlierVersions);
+    cx.run_until_parked();
+    cx.simulate_click(point(px(275.), px(300.)), Default::default());
+    cx.simulate_keystrokes("down");
+    press("go_back", cx);
+    assert_eq!(page(&shown(&view, cx), cx), "最早的");
 }
 
 /// The page is unsaved from then on, so a crash must not cost it either.

@@ -263,7 +263,8 @@ impl Editor {
     }
 
     /// A page that shows what differs between two versions, from the first difference
-    /// on. It can be read and copied from, but not written on.
+    /// on. It can be read and copied from, but not written on. There is no caret to be
+    /// seen, so the up and down keys are left to what it is a part of.
     pub fn comparing(compared: Comparison, style: PageStyle, cx: &mut Context<Self>) -> Self {
         let (buffer, compared) = match Buffer::open(compared.text.as_bytes()) {
             Ok(buffer) => (buffer, compared),
@@ -1211,8 +1212,6 @@ impl Render for Editor {
             .track_focus(&self.focus)
             .on_action(Self::command(Self::left, cx))
             .on_action(Self::command(Self::right, cx))
-            .on_action(Self::command(Self::up, cx))
-            .on_action(Self::command(Self::down, cx))
             .on_action(Self::command(Self::move_word_left, cx))
             .on_action(Self::command(Self::move_word_right, cx))
             .on_action(Self::command(Self::line_start, cx))
@@ -1237,7 +1236,9 @@ impl Render for Editor {
         if self.is_comparison {
             return page;
         }
-        page.on_action(Self::command(Self::backspace, cx))
+        page.on_action(Self::command(Self::up, cx))
+            .on_action(Self::command(Self::down, cx))
+            .on_action(Self::command(Self::backspace, cx))
             .on_action(Self::command(Self::delete, cx))
             .on_action(Self::command(Self::delete_word_left, cx))
             .on_action(Self::command(Self::delete_word_right, cx))
