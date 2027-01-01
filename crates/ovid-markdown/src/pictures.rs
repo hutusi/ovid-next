@@ -14,11 +14,12 @@ pub fn is_picture(path: &Path) -> bool {
 }
 
 /// The addresses of all that a piece with this text shows: Markdown's pictures, what
-/// has a `src` in HTML, and a picture in a field at the top, such as `cover: a.jpg`.
+/// has a `src` in HTML, and what a field at the top says, such as `cover: a.jpg`. So
+/// some of them are of something else, or lead nowhere.
 pub fn addresses(text: &str) -> Vec<String> {
     #[allow(clippy::expect_used)]
     static SRC: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"\ssrc\s*=\s*(?:"([^"]+)"|'([^']+)')"#).expect("it is well formed")
+        Regex::new(r#"\ssrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'>]+))"#).expect("it is well formed")
     });
     let front = front_matter(text);
     let fields = front
@@ -26,10 +27,8 @@ pub fn addresses(text: &str) -> Vec<String> {
         .and_then(|f| text.get(f.open.end..f.close.start));
     let fields = fields.unwrap_or_default().lines();
     let values = fields.filter_map(|line| Some(line.split_once([':', '='])?.1.trim()));
-    let values = values.map(|value| value.trim_matches(['"', '\'']));
     let mut found: Vec<String> = values
-        .filter(|value| is_picture(Path::new(value)))
-        .map(str::to_owned)
+        .map(|value| value.trim_matches(['"', '\'']).to_owned())
         .collect();
     let body = text.get(front.map_or(0, |f| f.range.end)..);
     let body = body.unwrap_or_default();
@@ -55,11 +54,18 @@ mod tests {
 
     #[test]
     fn pictures_are_found_wherever_they_are() {
-        let text =
-            "---\ntitle: 山.txt\ncover: \"images/a b.jpg\"\n---\n\n![](b.png) 和 ![甲][c]\n\n\
-            <p>\n  <img width='9' src=\"./d.svg\">\n</p>\n\n字 <img src='e.png'/> 字\n\n\
+        let text = "---\ntitle: 山\ncover: \"images/a b.jpg\"\n---\n\n![](b.png) 和 ![甲][c]\n\n\
+            <p>\n  <img width='9' src=\"./d.svg\">\n</p>\n\n字 <img src='e.png'/> <img src=h.png> 字\n\n\
             `![](f.png)` [g](g.png)\n\n[c]: <图/c 1.gif>\n";
-        let all = ["images/a b.jpg", "b.png", "图/c 1.gif", "./d.svg", "e.png"];
+        let all = [
+            "山",
+            "images/a b.jpg",
+            "b.png",
+            "图/c 1.gif",
+            "./d.svg",
+            "e.png",
+            "h.png",
+        ];
         assert_eq!(addresses(text), all);
         assert_eq!(addresses("+++\ncover = 'a.png'\n+++\n"), ["a.png"]);
         assert!(addresses("没有图").is_empty());

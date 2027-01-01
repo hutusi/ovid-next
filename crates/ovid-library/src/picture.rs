@@ -2,7 +2,7 @@
 
 use crate::folder;
 use crate::name::{self, is_same};
-use ovid_markdown::pictures::addresses;
+use ovid_markdown::pictures::{addresses, is_picture};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Write as _};
@@ -101,7 +101,7 @@ impl Along {
         };
         let goes = |path: &PathBuf| {
             let picture = from.join(path);
-            picture.is_file() && !folder::is_piece(path) && !is_same(&picture, &to.join(path))
+            is_picture(path) && picture.is_file() && !is_same(&picture, &to.join(path))
         };
         let pictures = addresses(&text).into_iter().filter_map(|a| path(&a));
         Self {
@@ -276,6 +276,19 @@ mod tests {
         // A picture can have to be where another one was.
         go(&folder, "a.md", "b/a.md");
         assert!(at("b/a.png").exists() && at("b/b/a.png").exists());
+    }
+
+    #[test]
+    fn nothing_else_goes_along() {
+        let folder = TempDir::new().unwrap();
+        let text =
+            "---\ntitle: a.txt\n---\n\n![](b.txt) ![](c.md)\n\n<script src='d.js'></script>\n";
+        let others = ["甲/a.txt", "甲/b.txt", "甲/c.md", "甲/d.js"];
+        write(&folder, &[("甲/a.md", text)]);
+        write(&folder, &others.map(|name| (name, "字")));
+        go(&folder, "甲/a.md", "乙/a.md");
+        assert!(others.iter().all(|name| folder.path().join(name).exists()));
+        assert_eq!(fs::read_dir(folder.path().join("乙")).unwrap().count(), 1);
     }
 
     #[cfg(unix)]

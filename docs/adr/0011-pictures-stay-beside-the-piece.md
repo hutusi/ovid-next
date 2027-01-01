@@ -38,6 +38,8 @@ of the library leaves its pictures behind.
   pieces, and is left for a day on which somebody asks for it.
 - Ovid knows what its pieces show, and nothing else. If the page of a website uses a
   picture too, or a piece has a plain link to it, it isn't found there any more.
+- Only pictures of the kinds that Ovid shows go along. A video stays, and so does a
+  picture in a format like AVIF.
 - Two new pieces that begin with a picture are both called "Untitled", and so are
   their pictures. If they are in different folders, one can't be moved to the other
   before its picture has another name.

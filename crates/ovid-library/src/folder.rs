@@ -135,7 +135,7 @@ pub fn inside(folder: &Path, file: &Path) -> Option<PathBuf> {
     Some(folder.join(below).join(file.file_name()?))
 }
 
-pub(crate) fn is_piece(path: &Path) -> bool {
+fn is_piece(path: &Path) -> bool {
     // MDX is what Amytis and other sites also write their posts in.
     let kinds = ["md", "markdown", "mdx"];
     let kind = path.extension().unwrap_or_default();
