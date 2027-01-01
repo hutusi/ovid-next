@@ -167,5 +167,14 @@ than it is worth. Don't add any without a case from real use; a comment will do.
 - Words that are selected with a tab between them are looked for without it.
 - ⌘K on `[words]`, with `[words]: address` somewhere else in the piece, makes a link
   of it as if it were only text in brackets. A command sees no more than the paragraph.
+- "Save somewhere else" leaves the pictures of the piece where they are, and the page
+  shows their Markdown. It is only offered when a save has gone wrong.
+- A new piece in a folder has its pictures there, but doesn't find them if Ovid crashes
+  before its first save: its words come back in the library's own folder. Nor does
+  Redo, when Undo has emptied the page and another folder was chosen since.
+- A window on a single file doesn't notice that another app has changed a picture, as
+  it doesn't notice that for the text.
+- A picture whose address is somewhere else in the piece, as in `![words][name]`, isn't
+  shown, because a line is drawn from its paragraph alone. It does move along.
 - "Use the other" takes the file as it is then, even if it has changed again
   since the question. The page shows it, and undo brings back the writer's own.
