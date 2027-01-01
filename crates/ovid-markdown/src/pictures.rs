@@ -19,7 +19,8 @@ pub fn is_picture(path: &Path) -> bool {
 pub fn addresses(text: &str) -> Vec<String> {
     #[allow(clippy::expect_used)]
     static SRC: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"\ssrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'>]+))"#).expect("it is well formed")
+        Regex::new(r#"(?i)\ssrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'>]+))"#)
+            .expect("it is well formed")
     });
     let front = front_matter(text);
     let fields = front
@@ -33,7 +34,7 @@ pub fn addresses(text: &str) -> Vec<String> {
     let body = text.get(front.map_or(0, |f| f.range.end)..);
     let body = body.unwrap_or_default();
     // Most pieces have none, and needn't be parsed.
-    if body.contains("![") || body.contains("src") {
+    if ["![", "src", "SRC"].iter().any(|mark| body.contains(mark)) {
         for event in Parser::new_ext(body, crate::dialect_options()) {
             match event {
                 Event::Start(Tag::Image { dest_url, .. }) => found.push(dest_url.into_string()),
@@ -68,6 +69,7 @@ mod tests {
         ];
         assert_eq!(addresses(text), all);
         assert_eq!(addresses("+++\ncover = 'a.png'\n+++\n"), ["a.png"]);
+        assert_eq!(addresses("<IMG SRC=\"a.png\">"), ["a.png"]);
         assert!(addresses("没有图").is_empty());
     }
 }
