@@ -60,6 +60,7 @@ pieces:
   moved: "“%{name}” is now in %{folder}"
   trashed: "“%{name}” is in the Trash"
   link: "“%{name}” is a link that only works in its own folder"
+  picture: "“%{name}” stays here: %{folder} has another picture called %{picture}"
   failed: "Couldn’t move “%{name}”: %{why}"
   undo: Undo
 versions:
@@ -75,7 +76,7 @@ versions:
 ask:
   folder: Find or name a folder
   new_folder: "Make a folder called “%{name}”"
-  folder_note: "The file “%{name}” moves there. Nothing in it changes."
+  folder_note: "The file “%{name}” moves there, with its pictures. Nothing in it changes."
   name_note: The name of the file. The first line stays as it is.
 find:
   what: Find a piece, search the words, or type a command

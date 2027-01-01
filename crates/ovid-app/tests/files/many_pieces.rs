@@ -3,6 +3,7 @@
 use super::any_order::own_character;
 use super::library::folder_with;
 use super::moving::{TRASH, start};
+use super::pictures::paste_picture;
 use super::versions::said;
 use super::*;
 use gpui::Action;
@@ -12,6 +13,7 @@ use ovid_app::{EarlierVersions, Find, MoveToFolder, MoveToTrash, New, Rename, wi
 use ovid_library::folder::look;
 use ovid_library::name::stem;
 use ovid_library::shelf::Shelf;
+use ovid_markdown::pictures::addresses;
 use proptest::prelude::*;
 use proptest::test_runner::{TestCaseError, TestRunner};
 use std::collections::HashSet;
@@ -36,6 +38,8 @@ enum Step {
     TakeBack,
     /// Every word is a character that only this step has.
     Type,
+    /// Every one of them is another picture.
+    PastePicture,
     Compose,
     Accept,
     Undo,
@@ -70,6 +74,7 @@ fn step() -> impl Strategy<Value = Step> {
         1 => Just(Step::Trash),
         3 => Just(Step::TakeBack),
         6 => Just(Step::Type),
+        3 => Just(Step::PastePicture),
         2 => Just(Step::Compose),
         1 => Just(Step::Accept),
         2 => Just(Step::Undo),
@@ -137,6 +142,25 @@ impl Model {
     /// Whoever wrote `text` doesn't want it any more.
     fn give_up(&mut self, text: &str) {
         self.words.retain(|word| !text.contains(*word));
+    }
+
+    fn write(&mut self, word: char) {
+        commit(&self.shown(), &word.to_string(), &mut self.cx);
+        self.words.insert(word);
+        self.unfinished = None;
+    }
+
+    /// The pictures on the page, and how high the ones in the files are. None if the
+    /// piece has no file yet.
+    fn pictures(&mut self) -> Option<Vec<(String, Option<u32>)>> {
+        let piece = self.shown();
+        let path = piece.read_with(&self.cx, |v, _| v.path().map(Path::to_owned))?;
+        let height = |address: &String| {
+            let picture = path.parent()?.join(address);
+            Some(image::image_dimensions(picture).ok()?.1)
+        };
+        let all = addresses(&page(&piece, &mut self.cx)).into_iter();
+        Some(all.map(|a| (a.clone(), height(&a))).collect())
     }
 
     fn undo(&mut self) {
@@ -308,6 +332,8 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
     };
     for (n, step) in steps.into_iter().enumerate() {
         let name = format!("{step:?}");
+        let moves = matches!(step, Step::Rename(_) | Step::RenameAsOther | Step::Move(_));
+        let pictures = model.pictures();
         let word = own_character(n);
         let mut closes = false;
         match step {
@@ -345,10 +371,13 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
                     model.end_word();
                 }
             }
-            Step::Type => {
-                commit(&model.shown(), &word.to_string(), &mut model.cx);
-                model.words.insert(word);
-                model.unfinished = None;
+            Step::Type => model.write(word),
+            Step::PastePicture => {
+                // Two new pieces with only a picture would want the same name.
+                if model.shown().read_with(&model.cx, PieceView::is_blank) {
+                    model.write(word);
+                }
+                paste_picture(n as u32 + 1, &mut model.cx);
             }
             Step::Compose => {
                 compose(&model.shown(), &word.to_string(), &mut model.cx);
@@ -393,6 +422,11 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
             Step::Focus => at_once(&mut model.cx, vec![Focus.boxed_clone()]),
             Step::LookBack(n, goes) => model.look_back(n, goes),
             Step::Close => closes = model.close(),
+        }
+        if moves && let (Some(before), Some(now)) = (pictures, model.pictures()) {
+            // Or another app has written something else.
+            let same = now.iter().all(|picture| before.contains(picture));
+            prop_assert!(same, "after step {n}, {name}: {before:?} became {now:?}");
         }
         model
             .check(closes)

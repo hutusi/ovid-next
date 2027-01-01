@@ -1,5 +1,6 @@
 //! The writer's folder: which pieces are in it, and when that changes.
 
+use crate::picture;
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher as _};
 use ovid_markdown::gist::{Gist, gist};
 use ovid_markdown::tags;
@@ -72,7 +73,8 @@ pub fn look(folder: &Path, before: &[Arc<Entry>]) -> Contents {
                 entries.extend(entry(path, &metadata, known));
             }
         }
-        if is_empty {
+        // Nobody has made this one for pieces.
+        if is_empty && !folder.ends_with(picture::FOLDER) {
             empty.push(folder);
         }
     }
@@ -122,7 +124,7 @@ pub fn inside(folder: &Path, file: &Path) -> Option<PathBuf> {
     Some(folder.join(below).join(file.file_name()?))
 }
 
-fn is_piece(path: &Path) -> bool {
+pub(crate) fn is_piece(path: &Path) -> bool {
     // MDX is what Amytis and other sites also write their posts in.
     let kinds = ["md", "markdown", "mdx"];
     let kind = path.extension().unwrap_or_default();
@@ -217,6 +219,8 @@ mod tests {
         write(&at("相册/图片/狗.png"), "", 1);
         fs::create_dir_all(at("将来/空的")).unwrap();
         write(&at("新的/.DS_Store"), "", 1);
+        // Finder leaves this when all pictures have gone along with their pieces.
+        write(&at("文章/images/.DS_Store"), "", 1);
         let contents = look(folder.path(), &[]);
         let said = |paths: &BTreeSet<PathBuf>| {
             let paths = paths.iter().map(|path| path.to_str().unwrap().to_owned());

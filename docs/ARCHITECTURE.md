@@ -24,7 +24,7 @@ ovid-app ──┬── ovid-editor ───┬── ovid-text
 |---|---|---|
 | `ovid-text` | The buffer: exact bytes, undo, which state is saved. The journal | no |
 | `ovid-markdown` | What the text means: blocks, marks, tags, front matter, length | no |
-| `ovid-library` | The writer's folder: what is in it, finding words in it, reading, saving and moving a file, what a new one is called, what pieces said before | no |
+| `ovid-library` | The writer's folder: what is in it, finding words in it, reading, saving and moving a file, keeping its pictures, what a new one is called, what pieces said before | no |
 | `ovid-editor` | The page: layout, caret, selection, input methods | plain `gpui` only |
 | `ovid-app` | Windows, menus, colours, fonts, when to save, what to ask | yes, with GPUI Kit |
 
@@ -165,9 +165,12 @@ folder or in the Trash, and undoing any of them are the same thing: a file goes
 from one path to another. The piece is saved first if it is open, because a save
 under way looks for the file where it was. Then `name::move_file`, which never
 replaces another file, or the Mac (`trash.rs`) moves it, and the piece is told
-where it is now. Its earlier versions go along (`Versions::move_along`). One that needs the writer is shown instead. A piece that goes to
-the Trash from the page is kept for as long as Undo is there, so that its own undo
-comes back with it. `ask.rs` is the panel that asks for the name or the folder.
+where it is now. One that needs the writer is shown instead. Its earlier versions go
+along (`Versions::move_along`), and to another folder its pictures too
+(`picture::Along`): they are in both folders until the piece has moved
+([ADR 0011](adr/0011-pictures-stay-beside-the-piece.md)). A piece that goes to the
+Trash from the page is kept for as long as Undo is there, so that its own undo comes
+back with it. `ask.rs` is the panel that asks for the name or the folder.
 
 **Earlier versions** (`versions.rs` in both): `PieceView::show_versions` puts a
 `VersionsView` in the place of the page, and the library then leaves out its list.

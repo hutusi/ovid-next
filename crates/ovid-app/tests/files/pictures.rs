@@ -1,6 +1,7 @@
 //! Pictures beside a piece, and on its page.
 
 use super::library::{folder_with, library, shown};
+use super::moving::{answer, in_menu, is_there, start};
 use super::replace::caret;
 use super::*;
 use gpui::{ClipboardEntry, ClipboardItem, ExternalPaths, FileDropEvent, Image, ImageFormat};
@@ -139,4 +140,43 @@ fn a_picture_that_cannot_be_kept_is_not_on_the_page(cx: &mut TestAppContext) {
     wait(cx);
     assert_eq!(on_disk(&folder.path().join("a.md")), "我甲");
     assert!(!piece.read_with(cx, |p, _| p.has_trouble()));
+}
+
+#[gpui::test]
+fn pictures_go_along_to_another_folder_and_back(cx: &mut TestAppContext) {
+    let text = "甲\n\n![](images/一.png)\n\n![](images/二.png)\n\n字";
+    let folder = folder_with(&[("a.md", text), ("b.md", "乙\n\n![](./images/二.png)")]);
+    let at = |name: &str| folder.path().join(name);
+    draw(&at("images/一.png"), 100);
+    draw(&at("images/二.png"), 50);
+    let (view, cx) = start(&folder, cx);
+    press("甲", cx);
+    let piece = shown(&view, cx);
+    at_once(cx, vec![Box::new(actions::DocumentEnd)]);
+    let before = caret(&piece, cx);
+    in_menu("甲", "move", cx);
+    answer("随笔", cx);
+    assert!(at("随笔/a.md").exists() && !at("images/一.png").exists());
+    for picture in ["随笔/images/一.png", "随笔/images/二.png", "images/二.png"] {
+        assert!(at(picture).exists(), "{picture}");
+    }
+    assert_eq!(page(&piece, cx), text);
+    // It looks as it did.
+    assert_eq!(caret(&piece, cx), before);
+    press("undo", cx);
+    assert!(at("a.md").exists() && at("images/一.png").exists());
+    assert!(!at("随笔/images").exists());
+    assert_eq!(caret(&piece, cx), before);
+}
+
+#[gpui::test]
+fn a_piece_stays_if_its_picture_is_another_one_there(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲\n\n![](images/一.png)"), ("随笔/b.md", "乙")]);
+    draw(&folder.path().join("images/一.png"), 100);
+    draw(&folder.path().join("随笔/images/一.png"), 50);
+    let (_, cx) = start(&folder, cx);
+    in_menu("甲", "move", cx);
+    answer("随笔", cx);
+    assert!(is_there("notice", cx) && !is_there("undo", cx));
+    assert_eq!(files(&folder), ["a.md", "images", "随笔"]);
 }

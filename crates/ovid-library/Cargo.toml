@@ -11,6 +11,7 @@ jiff = "1"
 # The same as GPUI Kit has, so it isn't built twice.
 notify = "9"
 ovid-markdown.workspace = true
+percent-encoding.workspace = true
 # For words in capital or small letters.
 regex.workspace = true
 tempfile.workspace = true

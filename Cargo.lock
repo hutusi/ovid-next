@@ -5074,6 +5074,7 @@ dependencies = [
  "libc",
  "notify",
  "ovid-markdown",
+ "percent-encoding",
  "proptest",
  "regex",
  "tempfile",
