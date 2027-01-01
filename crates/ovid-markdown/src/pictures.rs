@@ -34,7 +34,7 @@ pub fn addresses(text: &str) -> Vec<String> {
     let body = text.get(front.map_or(0, |f| f.range.end)..);
     let body = body.unwrap_or_default();
     // Most pieces have none, and needn't be parsed.
-    if ["![", "src", "SRC"].iter().any(|mark| body.contains(mark)) {
+    if body.contains("![") || body.contains('<') {
         for event in Parser::new_ext(body, crate::dialect_options()) {
             match event {
                 Event::Start(Tag::Image { dest_url, .. }) => found.push(dest_url.into_string()),
@@ -69,7 +69,7 @@ mod tests {
         ];
         assert_eq!(addresses(text), all);
         assert_eq!(addresses("+++\ncover = 'a.png'\n+++\n"), ["a.png"]);
-        assert_eq!(addresses("<IMG SRC=\"a.png\">"), ["a.png"]);
+        assert_eq!(addresses("<IMG Src=\"a.png\">"), ["a.png"]);
         assert!(addresses("没有图").is_empty());
     }
 }
