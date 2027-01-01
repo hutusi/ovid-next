@@ -33,13 +33,13 @@ pub fn in_menu(row: &'static str, item: &'static str, cx: &mut VisualTestContext
     press(item, cx);
 }
 
-fn answer(words: &str, cx: &mut VisualTestContext) {
+pub fn answer(words: &str, cx: &mut VisualTestContext) {
     cx.simulate_input(words);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 }
 
-fn is_there(name: &'static str, cx: &mut VisualTestContext) -> bool {
+pub fn is_there(name: &'static str, cx: &mut VisualTestContext) -> bool {
     cx.run_until_parked();
     cx.debug_bounds(name).is_some()
 }

@@ -1,5 +1,6 @@
 //! The writer's folder: which pieces are in it, and when that changes.
 
+use crate::picture;
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher as _};
 use ovid_markdown::gist::{Gist, gist};
 use ovid_markdown::tags;
@@ -30,6 +31,12 @@ impl Entry {
             "" => file.unwrap_or_default(),
             title => title,
         }
+    }
+
+    /// The files of the pictures it shows.
+    pub fn pictures(&self) -> Vec<PathBuf> {
+        let folder = self.path.parent().unwrap_or(&self.path);
+        picture::shown(folder, &self.text)
     }
 }
 
@@ -72,7 +79,8 @@ pub fn look(folder: &Path, before: &[Arc<Entry>]) -> Contents {
                 entries.extend(entry(path, &metadata, known));
             }
         }
-        if is_empty {
+        // Nobody has made this one for pieces.
+        if is_empty && !folder.ends_with(picture::FOLDER) {
             empty.push(folder);
         }
     }
@@ -100,10 +108,7 @@ fn entry(path: PathBuf, metadata: &Metadata, known: Option<&Arc<Entry>>) -> Opti
     if let Some(known) = known.filter(|e| (e.modified, e.size) == (modified, size)) {
         return Some(known.clone());
     }
-    let bytes = fs::read(&path).ok()?;
-    // Some apps on Windows put this mark first. It isn't text.
-    let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
-    let text = String::from_utf8_lossy(text).into_owned();
+    let text = text(&path)?;
     Some(Arc::new(Entry {
         gist: gist(&text),
         tags: tags::of(&text),
@@ -112,6 +117,14 @@ fn entry(path: PathBuf, metadata: &Metadata, known: Option<&Arc<Entry>>) -> Opti
         modified,
         size,
     }))
+}
+
+/// What the piece in this file says.
+pub(crate) fn text(path: &Path) -> Option<String> {
+    let bytes = fs::read(path).ok()?;
+    // Some apps on Windows put this mark first. It isn't text.
+    let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+    Some(String::from_utf8_lossy(text).into_owned())
 }
 
 /// `file` as a path in `folder`, if it is in there, however either is written.
@@ -217,6 +230,8 @@ mod tests {
         write(&at("相册/图片/狗.png"), "", 1);
         fs::create_dir_all(at("将来/空的")).unwrap();
         write(&at("新的/.DS_Store"), "", 1);
+        // Finder leaves this when all pictures have gone along with their pieces.
+        write(&at("文章/images/.DS_Store"), "", 1);
         let contents = look(folder.path(), &[]);
         let said = |paths: &BTreeSet<PathBuf>| {
             let paths = paths.iter().map(|path| path.to_str().unwrap().to_owned());

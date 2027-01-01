@@ -182,7 +182,7 @@ fn top_level_item(line: &str, kind: u8) -> bool {
 }
 
 /// `line` holds nothing but quote markers and blanks.
-fn is_blank(line: &str) -> bool {
+pub(crate) fn is_blank(line: &str) -> bool {
     line.bytes().all(|b| matches!(b, b' ' | b'\t' | b'>'))
 }
 

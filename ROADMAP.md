@@ -11,8 +11,7 @@ a crash, and what a piece said before can be brought back. Still to come:
 
 - The rest of a piece's menu: a tag and a copy
 - An insert menu, information about a piece
-- Images, shown and pasted. They go along when a piece moves to another folder.
-  Code, tables and formulas as text
+- Photos as an iPhone takes them (HEIC). Code, tables and formulas as text
 - Preferences
 - Opening the folder of a website and editing its posts in place
 

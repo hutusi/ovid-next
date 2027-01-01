@@ -167,5 +167,24 @@ than it is worth. Don't add any without a case from real use; a comment will do.
 - Words that are selected with a tab between them are looked for without it.
 - ⌘K on `[words]`, with `[words]: address` somewhere else in the piece, makes a link
   of it as if it were only text in brackets. A command sees no more than the paragraph.
+- A picture that isn't on the page when a piece moves stays in the old folder. Undo on
+  the page, or an earlier version, can bring its line back, but doesn't find it.
+- If a picture is missing and the new folder has one at its address, the page shows
+  that after a move. It may be the right one, moved in Finder before the piece, so
+  nothing is asked. Undo takes it along, unless another piece shows it.
+- A piece that can't be read, such as one that iCloud hasn't fetched, can't say which
+  pictures it shows. One that it shares can go along with another piece.
+- An address isn't found if it has a comment behind it in the fields at the top, or
+  `&amp;` in it in HTML. That picture stays when its piece moves, and can go along with
+  another one that shows it too.
+- "Save somewhere else" leaves the pictures of the piece where they are, and the page
+  shows their Markdown. It is only offered when a save has gone wrong.
+- A new piece in a folder has its pictures there, but doesn't find them if Ovid crashes
+  before its first save: its words come back in the library's own folder. Nor does
+  Redo, when Undo has emptied the page and another folder was chosen since.
+- A window on a single file doesn't notice that another app has changed a picture, as
+  it doesn't notice that for the text.
+- A picture whose address is somewhere else in the piece, as in `![words][name]`, isn't
+  shown, because a line is drawn from its paragraph alone. It does move along.
 - "Use the other" takes the file as it is then, even if it has changed again
   since the question. The page shows it, and undo brings back the writer's own.

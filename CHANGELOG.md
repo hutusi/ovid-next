@@ -33,8 +33,9 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
 - **Rename a piece, or move it to another folder**: with a right click in the
   list, or in the File menu for the one on the page. F2 renames too. A name that is
   taken gets a number, a new folder is made if you type one, and Undo takes it
-  back for ten seconds. Nothing in the text changes, so links and pictures that a
-  piece finds from its own folder have to be put right by hand.
+  back for ten seconds. Pictures in the folder of the piece go along, and one that
+  another piece shows too is then in both folders. Nothing in the text changes, so
+  links to other pieces have to be put right by hand.
 - **Move a piece to the Trash**, in the same menus. It is the Mac's own Trash, and
   Undo takes the piece out again for ten seconds.
 - **Earlier versions** of a piece, in the File menu, with a right click in the list
@@ -63,6 +64,15 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
   and italic, and leave blocks of code alone. ⌘K makes a link and waits for its
   address, or selects the address in `[words](address)` if you are in one. Enter goes
   on with a list or a quote.
+- **Pictures** show on the page, if they are alone on their line and in a file that
+  the piece finds from its own folder. Where the caret is, the Markdown shows above
+  the picture. A picture that another app changes is changed on the page too, if the
+  piece is in your library. Those on the web aren't fetched, and one that moves stands
+  still.
+- **Paste a picture, or drop one on the page.** It gets a file in the folder `images`
+  beside the piece, named after the piece or as it was, and a line of its own below
+  the one you are in, in the same item of a list. A single ⌘Z takes it off the page;
+  the file stays. PNG, JPEG, GIF, WebP and SVG can be dropped.
 - **Saving by itself**: a second after the last key,
   and at least every five while writing goes on. A window with unsaved words
   doesn't close.

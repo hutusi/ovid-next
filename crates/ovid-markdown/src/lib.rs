@@ -10,6 +10,8 @@ pub mod format;
 pub mod front_matter;
 pub mod gist;
 pub mod outline;
+pub mod paragraph;
+pub mod pictures;
 pub mod tags;
 pub mod tree;
 pub mod words;

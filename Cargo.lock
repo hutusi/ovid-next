@@ -5055,11 +5055,14 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "icu_segmenter",
+ "image",
  "ovid-markdown",
  "ovid-text",
+ "percent-encoding",
  "proptest",
  "regex",
  "similar",
+ "tempfile",
  "unicode-segmentation",
 ]
 
@@ -5071,6 +5074,7 @@ dependencies = [
  "libc",
  "notify",
  "ovid-markdown",
+ "percent-encoding",
  "proptest",
  "regex",
  "tempfile",

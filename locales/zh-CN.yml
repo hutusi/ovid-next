@@ -60,6 +60,7 @@ pieces:
   moved: "“%{name}”已移到 %{folder}"
   trashed: "“%{name}”已移到废纸篓"
   link: "“%{name}”是链接，离开所在的文件夹就会失效"
+  picture: "“%{name}”没有移动：“%{folder}”里有另一张图片也叫 %{picture}"
   failed: "没能移动“%{name}”：%{why}"
   undo: 撤销
 versions:
@@ -75,7 +76,7 @@ versions:
 ask:
   folder: 查找文件夹，或输入新名字
   new_folder: "新建文件夹“%{name}”"
-  folder_note: "文件“%{name}”会移到那里，内容不变。"
+  folder_note: "文件“%{name}”会带着图片移到那里，内容不变。"
   name_note: 这是文件的名字，正文第一行不会变。
 find:
   what: 找一篇文章、搜索文字，或输入命令
@@ -118,6 +119,9 @@ save:
   elsewhere: 存到别处…
   use_other: 用另一份
   write_again: 重新保存
+picture:
+  failed: "没能保存图片：%{why}"
+  nowhere: 请先保存这一篇，图片会放在它旁边。
 open:
   not_text: "“%{name}”不是 Ovid 能读的文本。"
   failed: "没能打开“%{name}”：%{why}"

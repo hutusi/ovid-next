@@ -5,6 +5,7 @@
 
 use crate::compare::{Comparison, touching};
 use crate::line::{LaidLine, LineSpec, Look, heading_prefix, prefix};
+use crate::pictures::Pictures;
 use crate::style::{LineKind, PageStyle};
 use gpui::WindowTextSystem;
 use ovid_markdown::decorate::{Decorations, Mark, Reveal, Style, decorate};
@@ -65,6 +66,7 @@ pub struct Page {
     pub blocks: BlockIndex,
     /// What differs, on a page that shows two versions.
     pub compared: Rc<Comparison>,
+    pub pictures: Pictures,
     revision: Revision,
     /// Decorations by the text of the block, so an edit costs one block.
     decorated: HashMap<String, Rc<Decorated>>,
@@ -381,6 +383,7 @@ impl Page {
                 && matches!(kind, LineKind::Heading(1) | LineKind::Rule),
             dim: focus.lit.as_ref().is_some_and(|lit| !lit.contains(&line)),
             width: width.to_bits(),
+            picture: None,
             text,
         };
         if kind == LineKind::Blank {
@@ -394,6 +397,10 @@ impl Page {
         if let Some((block, d)) = self.decorated(buffer, line) {
             let moved = |r: &Range<usize>| r.start - d.base + block..r.end - d.base + block;
             looks(&d.decorations, moved, &here, &mut spec.looks);
+            let mut images = d.decorations.images.iter().filter(|image| image.block);
+            if let Some(image) = images.find(|i| within(&moved(&i.range), &here).is_some()) {
+                spec.picture = self.pictures.get(&image.dest);
+            }
             if !matches!(kind, LineKind::FrontMatter | LineKind::Rule) {
                 let is_shown = |mark: &Mark| match &mark.reveal {
                     _ if compared.is_changed(&moved(&mark.range)) => true,
@@ -464,11 +471,12 @@ fn marks(
         let Some(r) = within(&range, here).filter(|r| r.start >= prefix) else {
             continue;
         };
-        // A picture is not drawn yet, so its syntax must stay readable.
-        let in_image = d.images.iter().any(|i| {
-            let i = moved(&i.range);
-            i.start < range.end && range.start < i.end
-        });
+        // The syntax of a picture that isn't drawn must stay readable.
+        let in_image = spec.picture.is_none()
+            && d.images.iter().any(|i| {
+                let i = moved(&i.range);
+                i.start < range.end && range.start < i.end
+            });
         // Hiding a fence would leave an empty row where it was.
         let hide = mark.hide && spec.kind != LineKind::Code;
         if hide && !is_shown(mark) && !in_image && mark.glyph.is_none() {

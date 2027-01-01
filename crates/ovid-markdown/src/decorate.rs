@@ -141,10 +141,10 @@ pub struct Image {
     pub dest: String,
     /// The alt text, as plain text.
     pub alt: String,
-    /// The whole of a top-level paragraph of one line (a link around it
-    /// aside): drawn as a block under its line, its syntax hidden on the
-    /// whole line until the caret is on it. Otherwise (in running text, a
-    /// list or a quote) it is drawn inline, as its alt text in a chip.
+    /// Alone on its line (a link around it aside), which has no marker of a
+    /// list or a quote either: drawn as a block under its line, its syntax
+    /// hidden on the whole line until the caret is on it. Otherwise it is
+    /// drawn inline, as its alt text in a chip.
     pub block: bool,
     /// Where the link the image is the whole text of points.
     pub link: Option<String>,
@@ -605,7 +605,7 @@ fn decorate_fragment(text: &str, base: usize, labels: &[&str]) -> Decorations {
                 }
                 if let TagEnd::Image = end {
                     if let Some((dest, alt)) = images.pop() {
-                        image_marks(text, &f, dest, alt, (links.last(), &stack), &mut d);
+                        image_marks(text, &f, dest, alt, links.last(), &mut d);
                     }
                     continue;
                 }
@@ -1125,17 +1125,15 @@ fn fenced_code(
 /// inline one shows a picture glyph for its `![`, its alt text in a chip,
 /// and hides the rest until the caret enters it.
 ///
-/// `around` is the innermost open link and the frames still open (the
-/// image's own is popped).
+/// `link` is the innermost open one.
 fn image_marks(
     text: &str,
     f: &Frame,
     dest: String,
     alt: String,
-    around: (Option<&(Range<usize>, String)>, &[Frame]),
+    link: Option<&(Range<usize>, String)>,
     d: &mut Decorations,
 ) {
-    let (link, stack) = around;
     let r = &f.range;
     let Some(img) = text.get(r.clone()) else {
         return;
@@ -1148,18 +1146,14 @@ fn image_marks(
             .is_some_and(|t| t.starts_with("]("))
     });
     let outer = link.map_or(r.clone(), |(lr, _)| lr.clone());
-    // The whole of a top-level paragraph, on one line: the paragraph and,
-    // if any, the link are the only frames open.
-    let alone = match (stack, link) {
-        ([p], None) | ([p, _], Some(_)) => {
-            p.paragraph
-                && text.get(p.range.clone()).map(str::trim) == text.get(outer.clone())
-                && text
-                    .get(outer.clone())
-                    .is_some_and(|o| !o.contains(['\n', '\r']))
-        }
-        _ => false,
-    };
+    let before = text.get(..outer.start).unwrap_or_default();
+    let after = text.get(outer.end..).unwrap_or_default();
+    let is_blank = |part: Option<&str>| part.is_none_or(|part| part.trim().is_empty());
+    let alone = is_blank(before.rsplit(['\n', '\r']).next())
+        && is_blank(after.split(['\n', '\r']).next())
+        && text
+            .get(outer.clone())
+            .is_some_and(|o| !o.contains(['\n', '\r']));
     if alone {
         d.marks.push(Mark {
             range: outer,
@@ -1970,7 +1964,7 @@ mod tests {
 
     #[test]
     fn images_alone_on_a_line_are_blocks() {
-        let t = "![a *b*](p.png)\n\n  [![l](q.svg)](https://e.com)  \n\ntext ![c](r.gif) and [x ![d](s.png)](u)\n\n![e](t.png)\nmore\n";
+        let t = "![a *b*](p.png)\n\n  [![l](q.svg)](https://e.com)  \n\ntext ![c](r.gif) and [x ![d](s.png)](u)\n\n:::center\n![e](t.png)\n:::\n\n- 一\n\n  ![f](u.png)\n";
         let d = decorate(t, 0);
         let i: Vec<_> = d
             .images
@@ -1984,11 +1978,11 @@ mod tests {
                 ("q.svg", "l", true, Some("https://e.com")),
                 ("r.gif", "c", false, None),
                 ("s.png", "d", false, None),
-                // Alone on its line, but not the whole paragraph.
-                ("t.png", "e", false, None),
+                ("t.png", "e", true, None),
+                ("u.png", "f", true, None),
             ]
         );
-        // In a list or a quote, an image is inline.
+        // After a marker, an image is inline.
         for t in ["- ![a](p.png)\n", "> ![a](p.png)\n", "# ![a](p.png)\n"] {
             assert!(!decorate(t, 0).images[0].block, "{t:?}");
         }
@@ -2000,7 +1994,11 @@ mod tests {
             .filter(|m| line(m))
             .map(|m| &t[m.range.clone()])
             .collect();
-        assert_eq!(hidden, ["![a *b*](p.png)", "[![l](q.svg)](https://e.com)"]);
+        let alone = ["![a *b*](p.png)", "[![l](q.svg)](https://e.com)"];
+        assert_eq!(
+            hidden,
+            [&alone[..], &["![e](t.png)", "![f](u.png)"]].concat()
+        );
         // An inline one: a glyph, its alt in a chip, the rest hidden.
         let c = t.find("![c]").unwrap();
         let g = d.marks.iter().find(|m| m.range.start == c).unwrap();

@@ -11,6 +11,8 @@ gpui.workspace = true
 ovid-markdown.workspace = true
 ovid-text.workspace = true
 icu_segmenter.workspace = true
+image.workspace = true
+percent-encoding.workspace = true
 regex.workspace = true
 # The same as GPUI Kit has.
 similar = { version = "2", default-features = false }
@@ -19,7 +21,9 @@ unicode-segmentation.workspace = true
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support", "runtime_shaders"] }
+image = { workspace = true, features = ["png"] }
 proptest.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

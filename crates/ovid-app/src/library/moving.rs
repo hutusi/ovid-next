@@ -18,6 +18,7 @@ use gpui::{
 };
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use ovid_library::name::{is_one, move_file, stem};
+use ovid_library::picture::Along;
 use rust_i18n::t;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -36,7 +37,9 @@ pub(super) struct Notice {
 struct Undo {
     now: PathBuf,
     before: PathBuf,
-    /// What was on the page until it went to the Trash.
+    /// Its pictures stay when it goes to the Trash.
+    with_pictures: bool,
+    /// What was on the page until then.
     piece: Option<Entity<PieceView>>,
 }
 
@@ -174,7 +177,7 @@ impl LibraryView {
         cx.subscribe_in(&ask, window, move |this, _, Answer(to), window, cx| {
             this.focus(window, cx);
             if let Some(to) = to
-                && let Some(to) = this.put(&file, to, window, cx)
+                && let Some(to) = this.put(&file, to, true, window, cx)
                 && to != file
             {
                 let says = match to.parent() == file.parent() {
@@ -187,6 +190,7 @@ impl LibraryView {
                 let undo = Undo {
                     now: to,
                     before: file.clone(),
+                    with_pictures: true,
                     piece: None,
                 };
                 this.say(says.into_owned(), Some(undo), cx);
@@ -218,6 +222,7 @@ impl LibraryView {
         let undo = Undo {
             now,
             before: file,
+            with_pictures: false,
             piece: shown,
         };
         let says = t!("pieces.trashed", name = name);
@@ -271,6 +276,7 @@ impl LibraryView {
         &mut self,
         from: &Path,
         to: &Path,
+        with_pictures: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<PathBuf> {
@@ -281,9 +287,31 @@ impl LibraryView {
         {
             return None;
         }
-        match move_file(from, to) {
+        let mut along = match with_pictures {
+            true => Along::new(from, to),
+            false => Along::default(),
+        };
+        if let Some(picture) = along.clash() {
+            let folder = to.parent().map(shelves::last).unwrap_or_default();
+            let picture = picture.display();
+            let says = t!(
+                "pieces.picture",
+                name = stem(from),
+                folder = folder,
+                picture = picture
+            );
+            self.say(says.into_owned(), None, cx);
+            return None;
+        }
+        match along.copy().and_then(|()| move_file(from, to)) {
             Ok(to) => {
                 tell(cx.global::<Store>().0.move_along(from, &to));
+                let pages = self
+                    .open
+                    .iter()
+                    .filter(|page| Some(*page) != piece.as_ref());
+                let on_pages = pages.flat_map(|page| page.read(cx).pictures(cx));
+                along.finish(&self.folder, &self.entries, on_pages);
                 match piece {
                     Some(piece) => piece.update(cx, |piece, cx| {
                         // Those on screen are where the piece was.
@@ -327,7 +355,7 @@ impl LibraryView {
     fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
         if let Some(undo) = self.notice.take().and_then(|notice| notice.undo)
-            && let Some(back) = self.put(&undo.now, &undo.before, window, cx)
+            && let Some(back) = self.put(&undo.now, &undo.before, undo.with_pictures, window, cx)
             && let Some(piece) = undo.piece
         {
             piece.update(cx, |piece, cx| piece.moved_to(back, cx));

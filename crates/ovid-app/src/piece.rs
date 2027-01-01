@@ -1,5 +1,7 @@
 //! One piece: its page, and getting it into its file.
 
+mod pictures;
+
 use crate::format;
 use crate::library;
 use crate::replace::{self, Replace};
@@ -16,8 +18,8 @@ use gpui::{
 };
 use ovid_editor::{Editor, EditorEvent, PageStyle};
 use ovid_library::file::{self, Expected, SaveError, Version};
-use ovid_library::name;
 use ovid_library::versions::Versions;
+use ovid_library::{name, picture};
 use ovid_markdown::count::{Count, count};
 use ovid_markdown::front_matter;
 use ovid_text::journal::{Journal, Unsaved};
@@ -44,8 +46,9 @@ enum Trouble {
     Taken(Version),
     Missing,
     Failed(SharedString),
-    /// The file asked for could not be opened; the page is not that file.
-    NotOpened(SharedString),
+    /// Nothing that keeps the page from being saved: a file or a picture that
+    /// isn't there as the writer wanted it.
+    Other(SharedString),
 }
 
 impl Trouble {
@@ -137,6 +140,7 @@ impl PieceView {
         let subscriptions = vec![
             cx.subscribe(&editor, |this, _, event, cx| match event {
                 EditorEvent::Changed => this.changed(cx),
+                EditorEvent::Pictures(pictures) => this.add_pictures(pictures, cx),
             }),
             cx.observe_window_appearance(window, Self::restyle),
             cx.observe_global_in::<Settings>(window, Self::restyle),
@@ -161,6 +165,7 @@ impl PieceView {
             _subscriptions: subscriptions,
         };
         this.restyle(window, cx);
+        this.show_pictures(cx);
         this.name_window(window);
         this
     }
@@ -216,8 +221,27 @@ impl PieceView {
     }
 
     /// Have a new piece get its file in `home`.
-    pub fn move_to(&mut self, home: PathBuf) {
+    pub fn move_to(&mut self, home: PathBuf, cx: &mut Context<Self>) {
         self.home = Some(home);
+        self.show_pictures(cx);
+    }
+
+    /// The folder that the piece is in, or will be. None if only the writer knows.
+    fn folder(&self) -> Option<&Path> {
+        self.path().and_then(Path::parent).or(self.home.as_deref())
+    }
+
+    /// The files of the pictures on the page.
+    pub(crate) fn pictures(&self, cx: &App) -> Vec<PathBuf> {
+        let text = self.editor.read(cx).snapshot().text();
+        let shown = |folder| picture::shown(folder, &text);
+        self.folder().map(shown).unwrap_or_default()
+    }
+
+    /// Have the page show the pictures that are beside the piece.
+    fn show_pictures(&self, cx: &mut Context<Self>) {
+        let folder = self.folder();
+        self.editor.update(cx, |e, cx| e.set_folder(folder, cx));
     }
 
     /// A new page with nothing on it.
@@ -341,7 +365,7 @@ impl PieceView {
             if text.trim().is_empty() {
                 return None;
             }
-            let name = name::of(&text).unwrap_or_else(|| t!("page.untitled").into_owned());
+            let name = name_for(&text);
             self.place = Some(Place {
                 path: name::place(home, &name, None),
                 expected: Expected::Nothing,
@@ -359,6 +383,7 @@ impl PieceView {
         }
         self.follows = false;
         self.keep(cx);
+        self.show_pictures(cx);
         cx.emit(Saved);
     }
 
@@ -510,8 +535,7 @@ impl PieceView {
             Some(folder) => folder.to_owned(),
             None => std::env::home_dir().unwrap_or_default().join("Documents"),
         };
-        let name = name::of(&self.editor.read(cx).snapshot().text());
-        let name = name.unwrap_or_else(|| t!("page.untitled").into_owned());
+        let name = name_for(&self.editor.read(cx).snapshot().text());
         let answer = cx.prompt_for_new_path(&folder, Some(&format!("{name}.md")));
         cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
@@ -550,6 +574,7 @@ impl PieceView {
         self.name_window(window);
         self.trouble = None;
         self.keep(cx);
+        self.show_pictures(cx);
         self.save(cx);
         cx.notify();
     }
@@ -816,7 +841,7 @@ impl PieceView {
                     vec![answer("write_again", Self::write_again), elsewhere()],
                 ),
                 Trouble::Failed(why) => (t!("save.failed", why = why), vec![elsewhere()]),
-                Trouble::NotOpened(why) => (why.to_string().into(), vec![]),
+                Trouble::Other(why) => (why.to_string().into(), vec![]),
             };
             // In a narrow window the answers go below what they answer.
             div()
@@ -843,6 +868,11 @@ impl PieceView {
     }
 }
 
+/// What to call a piece with this text that has no name yet.
+fn name_for(text: &str) -> String {
+    name::of(text).unwrap_or_else(|| t!("page.untitled").into_owned())
+}
+
 /// The text of `path`, or why the page isn't that.
 fn open(path: PathBuf) -> Result<(Buffer, Place), Trouble> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -851,14 +881,14 @@ fn open(path: PathBuf) -> Result<(Buffer, Place), Trouble> {
             Ok(buffer) => (buffer, Expected::Version(version)),
             Err(_) => {
                 let why = t!("open.not_text", name = name);
-                return Err(Trouble::NotOpened(why.into_owned().into()));
+                return Err(Trouble::Other(why.into_owned().into()));
             }
         },
         // A name given on the command line for a piece still to write.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Buffer::new(), Expected::Nothing),
         Err(e) => {
             let why = t!("open.failed", name = name, why = e);
-            return Err(Trouble::NotOpened(why.into_owned().into()));
+            return Err(Trouble::Other(why.into_owned().into()));
         }
     };
     Ok((buffer, Place { path, expected }))
