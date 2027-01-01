@@ -21,9 +21,10 @@ of the library leaves its pictures behind.
 - When Ovid moves a piece to another folder, the pictures in its own folder and below
   go along, so that the text needn't change. They are copied before the piece moves,
   and taken out of the old folder after it.
-- Ovid takes away only what it has just copied, and nothing that another piece or an
-  open page shows there, or that is in a folder which a link leads to. In doubt there
-  is one picture too many, never one too few.
+- Ovid takes away only what it has just copied, and looks again right before: the same
+  picture has to be in the new folder, no link may be on the way to the old one, and
+  no piece in the library and no open page may show that. In doubt there is one picture
+  too many, never one too few.
 - Undo is the same move the other way round. A picture that is in both folders by then
   stays in both.
 - If the other folder has a different picture at that address, the piece stays where

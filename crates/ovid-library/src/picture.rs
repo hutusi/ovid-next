@@ -1,6 +1,6 @@
 //! The files of pictures, beside the pieces that show them.
 
-use crate::folder;
+use crate::folder::{self, Entry, look};
 use crate::name::{self, is_same};
 use ovid_markdown::pictures::{addresses, is_picture};
 use std::collections::HashSet;
@@ -8,6 +8,7 @@ use std::fs::{self, File};
 use std::io::{self, Write as _};
 use std::mem;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 /// Where Ovid puts pictures, beside the piece.
 pub(crate) const FOLDER: &str = "images";
@@ -78,11 +79,15 @@ pub fn shown(folder: &Path, text: &str) -> Vec<PathBuf> {
     files.collect()
 }
 
+/// Whether two files are there, and say the same.
+fn is_copy(one: &Path, other: &Path) -> bool {
+    matches!((fs::read(one), fs::read(other)), (Ok(one), Ok(other)) if one == other)
+}
+
 /// The pictures that go along when a piece moves to another folder: those in its own
 /// folder, or below. The piece finds them at the same address then.
 #[derive(Default)]
 pub struct Along {
-    text: String,
     from: PathBuf,
     to: PathBuf,
     /// Where they are in either.
@@ -106,7 +111,6 @@ impl Along {
         let pictures = addresses(&text).into_iter().filter_map(|a| path(&a));
         Self {
             pictures: pictures.filter(|p| is_below(p) && goes(p)).collect(),
-            text,
             from,
             to,
         }
@@ -114,11 +118,10 @@ impl Along {
 
     /// One in whose place the other folder has something else.
     pub fn clash(&self) -> Option<&Path> {
-        let bytes = |folder: &Path, picture: &Path| fs::read(folder.join(picture)).ok();
         let mut all = self.pictures.iter().map(PathBuf::as_path);
         all.find(|picture| {
-            let there = self.to.join(picture).symlink_metadata().is_ok();
-            there && bytes(&self.from, picture) != bytes(&self.to, picture)
+            let (old, new) = (self.from.join(picture), self.to.join(picture));
+            new.symlink_metadata().is_ok() && !is_copy(&old, &new)
         })
     }
 
@@ -136,25 +139,29 @@ impl Along {
         Ok(())
     }
 
-    /// The piece has moved. Take the ones that were copied out of its old folder, unless
-    /// they are among those that `others` show.
-    pub fn finish(self, others: impl Iterator<Item = PathBuf>) {
+    /// The piece has moved. Take away the originals of the copies, but none that a page
+    /// shows, or a piece in the `library`, of which these `entries` are known.
+    pub fn finish(
+        self,
+        library: &Path,
+        entries: &[Arc<Entry>],
+        on_pages: impl Iterator<Item = PathBuf>,
+    ) {
         if self.pictures.is_empty() {
             return;
         }
-        let mut needed: HashSet<_> = others.collect();
-        // The piece itself can show one from there, if it has gone to a folder below.
-        needed.extend(shown(&self.to, &self.text));
-        let from = self.from.canonicalize();
-        for picture in self.pictures {
-            let picture = self.from.join(picture);
-            // A link may lead to a folder that isn't only for pieces.
-            let is_here = |file: &PathBuf| from.as_ref().is_ok_and(|from| file.starts_with(from));
-            let file = picture.canonicalize().ok().filter(is_here);
-            if file.is_some_and(|file| !needed.contains(&file)) {
-                let _ = fs::remove_file(&picture);
+        let from = self.from.canonicalize().unwrap_or_default();
+        let entries = look(library, entries).entries;
+        let in_pieces = entries.iter().flat_map(|entry| entry.pictures());
+        let shown: HashSet<_> = in_pieces.chain(on_pages).collect();
+        for picture in &self.pictures {
+            let (old, new) = (self.from.join(picture), self.to.join(picture));
+            // It is somewhere else if there is a link on the way.
+            let is_ours = |file| file == from.join(picture) && !shown.contains(&file);
+            if old.canonicalize().is_ok_and(is_ours) && is_copy(&old, &new) {
+                let _ = fs::remove_file(&old);
                 // This does nothing if there is something in it.
-                for folder in picture.ancestors().skip(1).take_while(|f| *f != self.from) {
+                for folder in old.ancestors().skip(1).take_while(|f| *f != self.from) {
                     let _ = fs::remove_dir(folder);
                 }
             }
@@ -165,7 +172,7 @@ impl Along {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::folder::look;
+    use std::iter;
     use tempfile::TempDir;
 
     #[test]
@@ -216,15 +223,20 @@ mod tests {
 
     /// Move a piece to another folder, and its pictures with it.
     fn go(folder: &TempDir, from: &str, to: &str) {
+        go_while(folder, from, to, || ());
+    }
+
+    /// The same, and another app does something before it is done.
+    fn go_while(folder: &TempDir, from: &str, to: &str, something: impl FnOnce()) {
         let (from, to) = (folder.path().join(from), folder.path().join(to));
         let entries = look(folder.path(), &[]).entries;
-        let others = entries.iter().filter(|entry| entry.path != from);
         let mut along = Along::new(&from, &to);
         assert_eq!(along.clash(), None);
         along.copy().unwrap();
+        something();
         fs::create_dir_all(to.parent().unwrap()).unwrap();
         fs::rename(&from, &to).unwrap();
-        along.finish(others.flat_map(|entry| entry.pictures()));
+        along.finish(folder.path(), &entries, iter::empty());
     }
 
     #[test]
@@ -294,14 +306,38 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn what_a_linked_folder_has_stays_there() {
-        let (folder, other) = (TempDir::new().unwrap(), TempDir::new().unwrap());
-        write(&folder, &[("甲/a.md", "![](images/a.png)")]);
-        write(&other, &[("a.png", "1")]);
-        let link = folder.path().join("甲/images");
-        std::os::unix::fs::symlink(other.path(), link).unwrap();
-        go(&folder, "甲/a.md", "乙/a.md");
-        assert!(folder.path().join("乙/images/a.png").exists());
-        assert!(other.path().join("a.png").exists());
+        let folder = TempDir::new().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        for linked in ["别处", "甲/assets"] {
+            write(&folder, &[("甲/a.md", "![](images/a.png)")]);
+            write(&folder, &[(&format!("{linked}/a.png"), "1")]);
+            std::os::unix::fs::symlink(at(linked), at("甲/images")).unwrap();
+            go(&folder, "甲/a.md", "乙/a.md");
+            assert!(at("乙/images/a.png").exists());
+            assert!(at(linked).join("a.png").exists(), "{linked}");
+            fs::remove_file(at("甲/images")).unwrap();
+            fs::remove_dir_all(at("乙")).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_picture_that_another_app_needs_or_changes_meanwhile_stays() {
+        let folder = TempDir::new().unwrap();
+        let files = [("甲/a.md", "![](a.png)"), ("甲/a.png", "1")];
+        let at = |name: &str| folder.path().join(name);
+        let stays = |something: &dyn Fn()| {
+            write(&folder, &files);
+            go_while(&folder, "甲/a.md", "乙/a.md", something);
+            let stays = at("甲/a.png").exists();
+            fs::remove_dir_all(at("乙")).unwrap();
+            stays
+        };
+        assert!(!stays(&|| ()));
+        assert!(stays(&|| fs::write(at("甲/a.png"), "2").unwrap()));
+        assert!(stays(&|| fs::remove_file(at("乙/a.png")).unwrap()));
+        assert!(stays(
+            &|| fs::write(at("b.md"), "<img src=甲/a.png>").unwrap()
+        ));
     }
 
     #[test]

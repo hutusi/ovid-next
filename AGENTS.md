@@ -167,6 +167,8 @@ than it is worth. Don't add any without a case from real use; a comment will do.
 - Words that are selected with a tab between them are looked for without it.
 - ⌘K on `[words]`, with `[words]: address` somewhere else in the piece, makes a link
   of it as if it were only text in brackets. A command sees no more than the paragraph.
+- A picture that isn't on the page when a piece moves stays in the old folder. Undo on
+  the page, or an earlier version, can bring its line back, but doesn't find it.
 - "Save somewhere else" leaves the pictures of the piece where they are, and the page
   shows their Markdown. It is only offered when a save has gone wrong.
 - A new piece in a folder has its pictures there, but doesn't find them if Ovid crashes

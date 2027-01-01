@@ -306,13 +306,12 @@ impl LibraryView {
         match along.copy().and_then(|()| move_file(from, to)) {
             Ok(to) => {
                 tell(cx.global::<Store>().0.move_along(from, &to));
-                let files = self.entries.iter().filter(|entry| entry.path != from);
                 let pages = self
                     .open
                     .iter()
                     .filter(|page| Some(*page) != piece.as_ref());
                 let on_pages = pages.flat_map(|page| page.read(cx).pictures(cx));
-                along.finish(files.flat_map(|entry| entry.pictures()).chain(on_pages));
+                along.finish(&self.folder, &self.entries, on_pages);
                 match piece {
                     Some(piece) => piece.update(cx, |piece, cx| {
                         // Those on screen are where the piece was.
