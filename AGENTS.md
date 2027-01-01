@@ -174,6 +174,9 @@ than it is worth. Don't add any without a case from real use; a comment will do.
   nothing is asked. Undo takes it along, unless another piece shows it.
 - A piece that can't be read, such as one that iCloud hasn't fetched, can't say which
   pictures it shows. One that it shares can go along with another piece.
+- An address isn't found if it has a comment behind it in the fields at the top, or
+  `&amp;` in it in HTML. That picture stays when its piece moves, and can go along with
+  another one that shows it too.
 - "Save somewhere else" leaves the pictures of the piece where they are, and the page
   shows their Markdown. It is only offered when a save has gone wrong.
 - A new piece in a folder has its pictures there, but doesn't find them if Ovid crashes
