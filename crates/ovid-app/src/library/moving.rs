@@ -20,9 +20,9 @@ use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use ovid_library::name::{is_one, move_file, stem};
 use ovid_library::picture::Along;
 use rust_i18n::t;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use std::{fs, io};
 
 /// How long one can take something back.
 const UNDO_WITHIN: Duration = Duration::from_secs(10);
@@ -282,7 +282,7 @@ impl LibraryView {
         {
             return None;
         }
-        let along = self.pictures_of(from, to);
+        let mut along = Along::new(from, to);
         if let Some(picture) = along.clash() {
             let folder = to.parent().map(shelves::last).unwrap_or_default();
             let picture = picture.display();
@@ -298,7 +298,13 @@ impl LibraryView {
         match along.copy().and_then(|()| move_file(from, to)) {
             Ok(to) => {
                 tell(cx.global::<Store>().0.move_along(from, &to));
-                along.finish(self.entries.iter().filter(|entry| entry.path != from));
+                let files = self.entries.iter().filter(|entry| entry.path != from);
+                let pages = self
+                    .open
+                    .iter()
+                    .filter(|page| Some(*page) != piece.as_ref());
+                let on_pages = pages.flat_map(|page| page.read(cx).pictures(cx));
+                along.finish(files.flat_map(|entry| entry.pictures()).chain(on_pages));
                 match piece {
                     Some(piece) => piece.update(cx, |piece, cx| {
                         // Those on screen are where the piece was.
@@ -317,17 +323,6 @@ impl LibraryView {
                 None
             }
         }
-    }
-
-    /// The pictures that go along when the piece that is at `from` goes to `to`. One
-    /// that comes back from the Trash has left its own in the folder.
-    fn pictures_of(&self, from: &Path, to: &Path) -> Along {
-        let text = match from.starts_with(&self.folder) {
-            true => fs::read(from).unwrap_or_default(),
-            false => vec![],
-        };
-        let folder = |path: &Path| path.parent().unwrap_or(&self.folder).to_owned();
-        Along::new(&String::from_utf8_lossy(&text), &folder(from), &folder(to))
     }
 
     fn say_failed(&mut self, name: &str, why: &io::Error, cx: &mut Context<Self>) {

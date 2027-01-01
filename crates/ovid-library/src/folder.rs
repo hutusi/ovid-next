@@ -32,6 +32,12 @@ impl Entry {
             title => title,
         }
     }
+
+    /// The files of the pictures it shows.
+    pub fn pictures(&self) -> Vec<PathBuf> {
+        let folder = self.path.parent().unwrap_or(&self.path);
+        picture::shown(folder, &self.text)
+    }
 }
 
 /// What is in the writer's folder.
@@ -102,10 +108,7 @@ fn entry(path: PathBuf, metadata: &Metadata, known: Option<&Arc<Entry>>) -> Opti
     if let Some(known) = known.filter(|e| (e.modified, e.size) == (modified, size)) {
         return Some(known.clone());
     }
-    let bytes = fs::read(&path).ok()?;
-    // Some apps on Windows put this mark first. It isn't text.
-    let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
-    let text = String::from_utf8_lossy(text).into_owned();
+    let text = text(&path)?;
     Some(Arc::new(Entry {
         gist: gist(&text),
         tags: tags::of(&text),
@@ -114,6 +117,14 @@ fn entry(path: PathBuf, metadata: &Metadata, known: Option<&Arc<Entry>>) -> Opti
         modified,
         size,
     }))
+}
+
+/// What the piece in this file says.
+pub(crate) fn text(path: &Path) -> Option<String> {
+    let bytes = fs::read(path).ok()?;
+    // Some apps on Windows put this mark first. It isn't text.
+    let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+    Some(String::from_utf8_lossy(text).into_owned())
 }
 
 /// `file` as a path in `folder`, if it is in there, however either is written.

@@ -165,7 +165,8 @@ fn pictures_go_along_to_another_folder_and_back(cx: &mut TestAppContext) {
     assert_eq!(caret(&piece, cx), before);
     press("undo", cx);
     assert!(at("a.md").exists() && at("images/一.png").exists());
-    assert!(!at("随笔/images").exists());
+    // The other one was in both folders by then, and nothing says why.
+    assert_eq!(fs::read_dir(at("随笔/images")).unwrap().count(), 1);
     assert_eq!(caret(&piece, cx), before);
 }
 
@@ -179,4 +180,20 @@ fn a_piece_stays_if_its_picture_is_another_one_there(cx: &mut TestAppContext) {
     answer("随笔", cx);
     assert!(is_there("notice", cx) && !is_there("undo", cx));
     assert_eq!(files(&folder), ["a.md", "images", "随笔"]);
+}
+
+#[gpui::test]
+fn a_picture_stays_for_a_page_that_is_not_saved_yet(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲\n\n![](images/一.png)"), ("b.md", "乙")]);
+    let picture = folder.path().join("images/一.png");
+    draw(&picture, 10);
+    let (view, cx) = start(&folder, cx);
+    press("乙", cx);
+    let b = shown(&view, cx);
+    let editor = b.read_with(cx, |v, _| v.editor().clone());
+    editor.update(cx, |e, cx| e.put_pictures(&["images/一.png".into()], cx));
+    in_menu("甲", "move", cx);
+    answer("随笔", cx);
+    assert!(folder.path().join("随笔/images/一.png").exists());
+    assert!(picture.exists());
 }

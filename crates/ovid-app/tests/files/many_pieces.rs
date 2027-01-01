@@ -6,7 +6,7 @@ use super::moving::{TRASH, start};
 use super::pictures::paste_picture;
 use super::versions::said;
 use super::*;
-use gpui::Action;
+use gpui::{Action, EntityId};
 use ovid_app::library::LibraryView;
 use ovid_app::settings::Focus;
 use ovid_app::{EarlierVersions, Find, MoveToFolder, MoveToTrash, New, Rename, windows};
@@ -40,6 +40,8 @@ enum Step {
     Type,
     /// Every one of them is another picture.
     PastePicture,
+    /// One that another piece in the folder may show too.
+    ShowPicture(usize),
     Compose,
     Accept,
     Undo,
@@ -75,6 +77,7 @@ fn step() -> impl Strategy<Value = Step> {
         3 => Just(Step::TakeBack),
         6 => Just(Step::Type),
         3 => Just(Step::PastePicture),
+        3 => (0..3_usize).prop_map(Step::ShowPicture),
         2 => Just(Step::Compose),
         1 => Just(Step::Accept),
         2 => Just(Step::Undo),
@@ -150,17 +153,38 @@ impl Model {
         self.unfinished = None;
     }
 
-    /// The pictures on the page, and how high the ones in the files are. None if the
-    /// piece has no file yet.
-    fn pictures(&mut self) -> Option<Vec<(String, Option<u32>)>> {
-        let piece = self.shown();
-        let path = piece.read_with(&self.cx, |v, _| v.path().map(Path::to_owned))?;
-        let height = |address: &String| {
-            let picture = path.parent()?.join(address);
-            Some(image::image_dimensions(picture).ok()?.1)
-        };
-        let all = addresses(&page(&piece, &mut self.cx)).into_iter();
-        Some(all.map(|a| (a.clone(), height(&a))).collect())
+    /// The pictures on all pages that have a file, and how high they are if they are
+    /// there.
+    fn pictures(&mut self) -> Vec<(EntityId, String, Option<u32>)> {
+        self.view.read_with(&self.cx, |v, cx| {
+            let on_page = |piece: &Entity<PieceView>| {
+                let page = piece.read(cx);
+                let folder = page.path().and_then(Path::parent).map(Path::to_owned);
+                let text = page.editor().read(cx).text();
+                let id = piece.entity_id();
+                folder.into_iter().flat_map(move |folder| {
+                    let height = move |a: &String| image::image_dimensions(folder.join(a));
+                    let all = addresses(&text).into_iter();
+                    all.map(move |a| (id, a.clone(), height(&a).ok().map(|size| size.1)))
+                })
+            };
+            v.open().iter().flat_map(on_page).collect()
+        })
+    }
+
+    fn show_picture(&mut self, n: usize) -> Option<()> {
+        let page = self.shown();
+        let path = page.read_with(&self.cx, |v, _| v.path().map(Path::to_owned))?;
+        let there = fs::read_dir(path.parent()?.join("images")).ok()?;
+        let mut names: Vec<_> = there.map(|f| f.unwrap().file_name()).collect();
+        names.sort();
+        let name = names.get(n)?.to_str()?;
+        if !self.view.read_with(&self.cx, LibraryView::is_composing) {
+            let editor = page.read_with(&self.cx, |v, _| v.editor().clone());
+            let address = format!("images/{name}");
+            editor.update(&mut self.cx, |e, cx| e.put_pictures(&[address], cx));
+        }
+        Some(())
     }
 
     fn undo(&mut self) {
@@ -379,6 +403,9 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
                 }
                 paste_picture(n as u32 + 1, &mut model.cx);
             }
+            Step::ShowPicture(n) => {
+                model.show_picture(n);
+            }
             Step::Compose => {
                 compose(&model.shown(), &word.to_string(), &mut model.cx);
                 model.unfinished = Some(word);
@@ -423,10 +450,14 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
             Step::LookBack(n, goes) => model.look_back(n, goes),
             Step::Close => closes = model.close(),
         }
-        if moves && let (Some(before), Some(now)) = (pictures, model.pictures()) {
-            // Or another app has written something else.
-            let same = now.iter().all(|picture| before.contains(picture));
-            prop_assert!(same, "after step {n}, {name}: {before:?} became {now:?}");
+        if moves {
+            let now = model.pictures();
+            let is_same = |(id, address, height): &(EntityId, String, Option<u32>)| {
+                let mut now = now.iter().filter(|now| (now.0, &now.1) == (*id, address));
+                now.all(|now| now.2 == *height)
+            };
+            let same = pictures.iter().all(is_same);
+            prop_assert!(same, "after step {n}, {name}: {pictures:?} became {now:?}");
         }
         model
             .check(closes)

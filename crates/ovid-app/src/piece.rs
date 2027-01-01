@@ -18,8 +18,8 @@ use gpui::{
 };
 use ovid_editor::{Editor, EditorEvent, PageStyle};
 use ovid_library::file::{self, Expected, SaveError, Version};
-use ovid_library::name;
 use ovid_library::versions::Versions;
+use ovid_library::{name, picture};
 use ovid_markdown::count::{Count, count};
 use ovid_markdown::front_matter;
 use ovid_text::journal::{Journal, Unsaved};
@@ -229,6 +229,13 @@ impl PieceView {
     /// The folder that the piece is in, or will be. None if only the writer knows.
     fn folder(&self) -> Option<&Path> {
         self.path().and_then(Path::parent).or(self.home.as_deref())
+    }
+
+    /// The files of the pictures on the page.
+    pub(crate) fn pictures(&self, cx: &App) -> Vec<PathBuf> {
+        let text = self.editor.read(cx).snapshot().text();
+        let shown = |folder| picture::shown(folder, &text);
+        self.folder().map(shown).unwrap_or_default()
     }
 
     /// Have the page show the pictures that are beside the piece.
