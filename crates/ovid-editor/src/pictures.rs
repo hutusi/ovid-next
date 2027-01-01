@@ -3,7 +3,7 @@
 //! A picture is read when its line is first laid out, on another thread. Until
 //! then, and if there is none, the page shows its Markdown.
 
-use gpui::{RenderImage, SMOOTH_SVG_SCALE_FACTOR, SvgRenderer};
+use gpui::{ClipboardEntry, Image, RenderImage, SMOOTH_SVG_SCALE_FACTOR, SvgRenderer};
 use image::metadata::Orientation;
 use image::{DynamicImage, Frame, ImageDecoder as _, ImageReader};
 use std::collections::HashMap;
@@ -18,6 +18,36 @@ use std::time::SystemTime;
 /// taller, as a picture of a long web page can be.
 const WIDEST: u32 = 1440;
 const TALLEST: u32 = 16384;
+
+/// A picture that the writer wants on the page. It has no address yet.
+#[derive(Debug, Clone)]
+pub enum NewPicture {
+    File(PathBuf),
+    Copied(Image),
+}
+
+impl NewPicture {
+    /// The pictures in what was pasted or dropped. There are none if something else
+    /// was copied, such as the files of some pieces.
+    pub fn all_in(entries: &[ClipboardEntry]) -> Vec<Self> {
+        let in_entry = |entry: &ClipboardEntry| match entry {
+            ClipboardEntry::String(_) => vec![],
+            ClipboardEntry::Image(image) => vec![Self::Copied(image.clone())],
+            ClipboardEntry::ExternalPaths(files) => {
+                let pictures = files.paths().iter().filter(|path| is_picture(path));
+                pictures.cloned().map(Self::File).collect()
+            }
+        };
+        entries.iter().flat_map(in_entry).collect()
+    }
+}
+
+/// Whether the file is a picture, by its name, and of a kind that a website shows too.
+fn is_picture(path: &Path) -> bool {
+    let kinds = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
+    path.extension()
+        .is_some_and(|kind| kinds.iter().any(|k| kind.eq_ignore_ascii_case(k)))
+}
 
 /// A picture that was read.
 #[derive(Debug, Clone)]

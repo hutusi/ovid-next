@@ -4,5 +4,6 @@ pub mod file;
 pub mod find;
 pub mod folder;
 pub mod name;
+pub mod picture;
 pub mod shelf;
 pub mod versions;

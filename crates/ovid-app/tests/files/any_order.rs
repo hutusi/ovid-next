@@ -1,5 +1,6 @@
 //! Things done in any order, with saves left halfway.
 
+use super::pictures::paste_picture;
 use super::versions::said;
 use super::*;
 use gpui::Focusable as _;
@@ -27,6 +28,7 @@ enum Step {
     /// The input method leaves what it shows as text.
     Accept,
     Do(&'static str),
+    PastePicture,
     /// Let some tasks run, which may leave a save halfway.
     Run(usize),
     Pass(u64),
@@ -74,6 +76,7 @@ fn step() -> impl Strategy<Value = Step> {
         2 => Just(Step::Accept),
         4 => Just(Step::Do("ovid::Save")),
         6 => prop::sample::select(commands).prop_map(Step::Do),
+        2 => Just(Step::PastePicture),
         6 => (1usize..4).prop_map(Step::Run),
         3 => (1u64..1500).prop_map(Step::Pass),
         1 => any::<bool>().prop_map(Step::DiskFails),
@@ -459,6 +462,11 @@ fn play(start: Start, mut steps: Vec<Step>) -> Result<(), TestCaseError> {
             Step::Do(name) => {
                 let action = model.cx.update(|_, cx| cx.build_action(name, None));
                 at_once(&mut model.cx, vec![action.unwrap()]);
+            }
+            Step::PastePicture => {
+                let text = model.cx.read_from_clipboard().unwrap();
+                paste_picture(1, &mut model.cx);
+                model.cx.write_to_clipboard(text);
             }
             Step::Run(tasks) => {
                 for _ in 0..tasks {

@@ -4,16 +4,18 @@ use crate::compare::Comparison;
 use crate::page::{Focus, Page};
 use crate::search::Search;
 use crate::style::{LineKind, PageStyle};
-use crate::{element::EditorElement, pictures, words};
+use crate::{element::EditorElement, pictures, pictures::NewPicture, words};
 use actions::*;
 use gpui::{
-    App, AppContext as _, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, KeyBinding, ParentElement, Pixels, Point, Render,
-    SharedString, Styled, Task, Window, WindowTextSystem, div,
+    App, AppContext as _, Bounds, ClipboardEntry, ClipboardItem, Context, EventEmitter,
+    ExternalPaths, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyBinding,
+    ParentElement, Pixels, Point, Render, SharedString, Styled, Task, Window, WindowTextSystem,
+    div,
 };
 use ovid_markdown::BlockIndex;
 use ovid_markdown::commands::{self, Command, Outcome};
 use ovid_markdown::continuation::{self, Lines};
+use ovid_markdown::paragraph;
 use ovid_text::{Buffer, OpenError, Reverted, Snapshot, State, TextChange};
 use std::ops::{Range, RangeInclusive};
 use std::path::Path;
@@ -124,10 +126,12 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     ]
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum EditorEvent {
     /// The text changed, or a composition ended and what it left is text.
     Changed,
+    /// These were pasted or dropped. They need files, and then [`Editor::put_pictures`].
+    Pictures(Vec<NewPicture>),
 }
 
 /// The top edge of the view: this many pixels below the top of a line.
@@ -790,7 +794,13 @@ impl Editor {
     }
 
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+        let Some(copied) = cx.read_from_clipboard() else {
+            return;
+        };
+        let pictures = NewPicture::all_in(copied.entries());
+        if !pictures.is_empty() {
+            cx.emit(EditorEvent::Pictures(pictures));
+        } else if let Some(text) = copied.text() {
             let text = text.replace("\r\n", "\n").replace('\r', "\n");
             // Nothing that can't be typed. A file with a NUL in it isn't
             // text, and Ovid would refuse to open it again.
@@ -800,6 +810,39 @@ impl Editor {
                 self.replace(self.selection(), &text, cx);
             }
         }
+    }
+
+    /// Put the pictures at `addresses` in the place of the selection, each in a
+    /// paragraph of its own, with the caret in a new one below.
+    pub fn put_pictures(&mut self, addresses: &[String], cx: &mut Context<Self>) {
+        let selection = self.selection();
+        let line = self.buffer.line_of(selection.start);
+        let pictures = addresses.iter().map(|address| format!("![]({address})"));
+        let (range, with) = match self.page.kind(&self.buffer, line) {
+            // A field such as `cover:`.
+            LineKind::FrontMatter => (selection, addresses.join(" ")),
+            kind if kind.is_literal() => (selection, pictures.collect::<Vec<_>>().join(" ")),
+            _ => {
+                let lines = BufferLines(&self.buffer);
+                let pictures: Vec<_> = pictures.collect();
+                paragraph::insert(&self.page.blocks, &lines, selection, &pictures)
+            }
+        };
+        self.replace(range, &with, cx);
+    }
+
+    /// Files were dropped on the page. Pictures go below the line they were dropped on.
+    fn drop_files(&mut self, files: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+        let pictures = NewPicture::all_in(&[ClipboardEntry::ExternalPaths(files.clone())]);
+        if pictures.is_empty() || self.is_composing() {
+            return;
+        }
+        let (x, y) = self.local(window.mouse_position());
+        let (at, _) = self.hit(x, y, &window.text_system().clone());
+        let end = self.buffer.line_end(self.buffer.line_of(at));
+        self.select(end, end);
+        window.focus(&self.focus, cx);
+        cx.emit(EditorEvent::Pictures(pictures));
     }
 
     fn bold(&mut self, _: &Bold, _: &mut Window, cx: &mut Context<Self>) {
@@ -1307,5 +1350,6 @@ impl Render for Editor {
             .on_action(Self::command(Self::link, cx))
             .on_action(Self::command(Self::heading, cx))
             .on_action(Self::command(Self::quote, cx))
+            .on_drop(cx.listener(Self::drop_files))
     }
 }

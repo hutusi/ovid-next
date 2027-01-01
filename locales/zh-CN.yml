@@ -118,6 +118,9 @@ save:
   elsewhere: 存到别处…
   use_other: 用另一份
   write_again: 重新保存
+picture:
+  failed: "没能保存图片：%{why}"
+  nowhere: 请先保存这一篇，图片会放在它旁边。
 open:
   not_text: "“%{name}”不是 Ovid 能读的文本。"
   failed: "没能打开“%{name}”：%{why}"

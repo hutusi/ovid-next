@@ -31,4 +31,5 @@ mod words;
 
 pub use compare::Comparison;
 pub use editor::{Editor, EditorEvent, actions, key_bindings};
+pub use pictures::NewPicture;
 pub use style::{Colors, Fonts, LineKind, PageStyle};

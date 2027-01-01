@@ -67,6 +67,10 @@ This is the new Ovid, in Rust. The first one has a changelog of its own.
   the piece finds from its own folder. Where the caret is, the Markdown shows above
   the picture. A picture that another app changes is changed on the page too. Those
   on the web aren't fetched, and one that moves stands still.
+- **Paste a picture, or drop one on the page.** It gets a file in the folder `images`
+  beside the piece, named after the piece or as it was, and a line of its own below
+  the one you are in, in the same item of a list. A single ⌘Z takes it off the page;
+  the file stays. PNG, JPEG, GIF, WebP and SVG can be dropped.
 - **Saving by itself**: a second after the last key,
   and at least every five while writing goes on. A window with unsaved words
   doesn't close.

@@ -3,10 +3,33 @@
 use super::library::{folder_with, library, shown};
 use super::replace::caret;
 use super::*;
+use gpui::{ClipboardEntry, ClipboardItem, ExternalPaths, FileDropEvent, Image, ImageFormat};
+use image::ImageFormat::{Png, Tiff};
+use std::io::Cursor;
 
 fn draw(path: &Path, height: u32) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     image::GrayImage::new(100, height).save(path).unwrap();
+}
+
+/// The bytes of a picture that is this high.
+fn bytes(height: u32, format: image::ImageFormat) -> Vec<u8> {
+    let mut bytes = Cursor::new(Vec::new());
+    let picture = image::GrayImage::new(100, height);
+    picture.write_to(&mut bytes, format).unwrap();
+    bytes.into_inner()
+}
+
+/// Paste a picture that is this high.
+pub fn paste_picture(height: u32, cx: &mut VisualTestContext) {
+    let bytes = bytes(height, Png);
+    paste(Image::from_bytes(ImageFormat::Png, bytes), cx);
+}
+
+fn paste(picture: Image, cx: &mut VisualTestContext) {
+    let entries = vec![ClipboardEntry::Image(picture)];
+    cx.write_to_clipboard(ClipboardItem { entries });
+    at_once(cx, vec![Box::new(actions::Paste)]);
 }
 
 #[gpui::test]
@@ -27,4 +50,93 @@ fn the_page_shows_the_pictures_beside_the_piece(cx: &mut TestAppContext) {
     draw(&picture, 150);
     view.update(cx, |v, cx| v.look(cx));
     assert_eq!(below(cx), drawn + 50.);
+}
+
+#[gpui::test]
+fn a_pasted_picture_is_a_file_beside_the_piece(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("游记/山.md", "甲")]);
+    let (view, cx) = library(&folder, cx);
+    press("甲", cx);
+    let piece = shown(&view, cx);
+    at_once(cx, vec![Box::new(actions::DocumentEnd)]);
+    paste_picture(1, cx);
+    // What the writer goes on with is below it.
+    cx.simulate_input("乙");
+    let text = "甲\n\n![](images/山.png)\n\n乙";
+    assert_eq!(page(&piece, cx), text);
+    wait(cx);
+    assert_eq!(on_disk(&folder.path().join("游记/山.md")), text);
+    let images = folder.path().join("游记/images");
+    assert_eq!(fs::read(images.join("山.png")).unwrap(), bytes(1, Png));
+
+    // Some apps only give what no website shows.
+    at_once(cx, vec![Box::new(actions::SelectAll)]);
+    paste(Image::from_bytes(ImageFormat::Tiff, bytes(2, Tiff)), cx);
+    assert_eq!(page(&piece, cx), "![](images/山-2.png)\n\n");
+    let made = fs::read(images.join("山-2.png")).unwrap();
+    assert_eq!(image::guess_format(&made).unwrap(), Png);
+
+    // One step takes it off the page, and one brings it back.
+    cx.dispatch_action(actions::Undo);
+    assert_eq!(page(&piece, cx), text);
+    cx.dispatch_action(actions::Redo);
+    assert_eq!(page(&piece, cx), "![](images/山-2.png)\n\n");
+    assert!(images.join("山-2.png").exists());
+}
+
+#[gpui::test]
+fn a_picture_can_be_the_first_thing_in_a_piece(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let (view, cx) = library(&folder, cx);
+    press("new_piece", cx);
+    paste_picture(1, cx);
+    wait(cx);
+    assert_eq!(files(&folder), ["Untitled.md", "a.md", "images"]);
+    let piece = shown(&view, cx);
+    assert_eq!(page(&piece, cx), "![](images/Untitled.png)\n\n");
+}
+
+#[gpui::test]
+fn a_dropped_picture_goes_below_the_line_it_was_dropped_on(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲乙\n\n丙丁")]);
+    let elsewhere = folder_with(&[("b.md", "别处")]);
+    let picture = elsewhere.path().join("我的 照片.PNG");
+    fs::write(&picture, bytes(1, Png)).unwrap();
+    let (view, cx) = library(&folder, cx);
+    press("甲乙", cx);
+    let piece = shown(&view, cx);
+    let position = caret(&piece, cx).center();
+    at_once(cx, vec![Box::new(actions::DocumentEnd)]);
+    let mut drop = |files: &[PathBuf]| {
+        let paths = ExternalPaths(files.iter().cloned().collect());
+        cx.simulate_event(FileDropEvent::Entered { position, paths });
+        cx.simulate_event(FileDropEvent::Submit { position });
+        page(&piece, cx)
+    };
+    // Only pictures are put on the page.
+    let b = elsewhere.path().join("b.md");
+    assert_eq!(drop(std::slice::from_ref(&b)), "甲乙\n\n丙丁");
+    assert_eq!(
+        drop(&[b, picture.clone()]),
+        "甲乙\n\n![](images/我的-照片.PNG)\n\n\n\n丙丁"
+    );
+    assert!(picture.exists());
+}
+
+#[gpui::test]
+fn a_picture_that_cannot_be_kept_is_not_on_the_page(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲")]);
+    let (view, cx) = library(&folder, cx);
+    press("甲", cx);
+    allow(folder.path(), false);
+    paste_picture(1, cx);
+    allow(folder.path(), true);
+    let piece = shown(&view, cx);
+    assert_eq!(page(&piece, cx), "甲");
+    assert!(piece.read_with(cx, |p, _| p.has_trouble()));
+    // It was only about the picture.
+    cx.simulate_input("我");
+    wait(cx);
+    assert_eq!(on_disk(&folder.path().join("a.md")), "我甲");
+    assert!(!piece.read_with(cx, |p, _| p.has_trouble()));
 }

@@ -110,6 +110,13 @@ the page is laid out again. The app says which folder the piece is in
 (`Editor::set_folder`), and after each look at the library that the files may have
 changed.
 
+A picture that is pasted or dropped has no address yet, and the editor knows nothing
+of files. So it says so (`EditorEvent::Pictures`), `piece/pictures.rs` has
+`ovid_library::picture` keep them beside the piece, and then tells the editor where
+they are (`Editor::put_pictures`). Where their lines go in a list or a quote is
+decided by `ovid_markdown::paragraph`. All of this is done before the next key, so
+nothing can come in between.
+
 Lines that are not on screen are not laid out. The scroll position is a line and
 a distance from its top, so an edit further up doesn't move what is being read.
 

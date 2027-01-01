@@ -118,6 +118,9 @@ save:
   elsewhere: Save somewhere else…
   use_other: Use the other
   write_again: Save it again
+picture:
+  failed: "Couldn’t keep the picture: %{why}"
+  nowhere: Save this piece first. Its pictures are kept beside it.
 open:
   not_text: "%{name} isn’t text that Ovid can read."
   failed: "Couldn’t open %{name}: %{why}"
