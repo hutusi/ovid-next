@@ -356,7 +356,10 @@ fn play(steps: Vec<Step>) -> Result<(), TestCaseError> {
     };
     for (n, step) in steps.into_iter().enumerate() {
         let name = format!("{step:?}");
-        let moves = matches!(step, Step::Rename(_) | Step::RenameAsOther | Step::Move(_));
+        let moves = matches!(
+            step,
+            Step::Rename(_) | Step::RenameAsOther | Step::Move(_) | Step::Trash | Step::TakeBack
+        );
         let pictures = model.pictures();
         let word = own_character(n);
         let mut closes = false;

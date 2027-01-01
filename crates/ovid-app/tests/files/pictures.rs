@@ -1,7 +1,7 @@
 //! Pictures beside a piece, and on its page.
 
 use super::library::{folder_with, library, shown};
-use super::moving::{answer, in_menu, is_there, start};
+use super::moving::{TRASH, answer, in_menu, is_there, start};
 use super::replace::caret;
 use super::*;
 use gpui::{ClipboardEntry, ClipboardItem, ExternalPaths, FileDropEvent, Image, ImageFormat};
@@ -208,4 +208,20 @@ fn a_picture_stays_for_a_page_that_is_not_saved_yet(cx: &mut TestAppContext) {
     answer("随笔", cx);
     assert!(folder.path().join("随笔/images/一.png").exists());
     assert!(picture.exists());
+}
+
+#[gpui::test]
+fn what_else_is_in_the_trash_stays_there(cx: &mut TestAppContext) {
+    let folder = folder_with(&[("a.md", "甲\n\n![](一.png) ![](二.png)")]);
+    let trash = folder.path().join(TRASH);
+    fs::create_dir(&trash).unwrap();
+    draw(&folder.path().join("一.png"), 10);
+    draw(&trash.join("一.png"), 20);
+    draw(&trash.join("二.png"), 30);
+    let (_, cx) = start(&folder, cx);
+    in_menu("甲", "trash", cx);
+    assert_eq!(fs::read_dir(&trash).unwrap().count(), 3);
+    press("undo", cx);
+    assert_eq!(files(&folder), [TRASH, "a.md", "一.png"]);
+    assert_eq!(fs::read_dir(&trash).unwrap().count(), 2);
 }

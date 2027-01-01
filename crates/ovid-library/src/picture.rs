@@ -80,6 +80,7 @@ pub fn shown(folder: &Path, text: &str) -> Vec<PathBuf> {
 
 /// The pictures that go along when a piece moves to another folder: those in its own
 /// folder, or below. The piece finds them at the same address then.
+#[derive(Default)]
 pub struct Along {
     text: String,
     from: PathBuf,
