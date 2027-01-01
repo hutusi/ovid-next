@@ -1067,6 +1067,37 @@ fn a_picture_changes_with_its_file(cx: &mut TestAppContext) {
     assert_eq!(look(cx), row);
 }
 
+#[cfg(unix)]
+#[gpui::test]
+fn a_picture_that_could_not_be_read_is_tried_again(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = pictures();
+    let (e, cx) = open("写|\n\n![](新.png)", cx);
+    let file = folder.path().join("新.png");
+    image::RgbaImage::new(10, 70).save(&file).unwrap();
+    let allow = |mode| std::fs::set_permissions(&file, PermissionsExt::from_mode(mode)).unwrap();
+    allow(0o000);
+    e.update(cx, |e, cx| e.set_folder(Some(folder.path()), cx));
+    assert!(heights(&e, cx)[2] < 70.);
+    allow(0o644);
+    e.update(cx, |e, cx| e.look_at_pictures(cx));
+    assert_eq!(heights(&e, cx)[2], 70.);
+}
+
+/// Reading a pipe or a device may never come to an end.
+#[cfg(unix)]
+#[gpui::test]
+fn only_a_file_is_read_as_a_picture(cx: &mut TestAppContext) {
+    let folder = pictures();
+    let pipe = folder.path().join("管.png");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let (e, cx) = open("写|\n\n![](管.png)", cx);
+    let row = heights(&e, cx)[2];
+    e.update(cx, |e, cx| e.set_folder(Some(folder.path()), cx));
+    assert_eq!(heights(&e, cx)[2], row);
+}
+
 #[gpui::test]
 fn a_large_picture_is_kept_small(cx: &mut TestAppContext) {
     let folder = pictures();

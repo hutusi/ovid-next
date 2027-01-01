@@ -146,15 +146,23 @@ impl Pictures {
     }
 }
 
+/// When the file was changed last. What isn't a file, such as a device, may have no end.
 fn changed(path: &Path) -> Option<SystemTime> {
-    path.metadata().and_then(|file| file.modified()).ok()
+    let file = path.metadata().ok().filter(|file| file.is_file());
+    file?.modified().ok()
 }
 
+/// What is in the file. If it can't be read now, the next look tries again.
 pub fn read(path: &Path, svg: &SvgRenderer) -> Known {
-    Known {
-        changed: changed(path),
-        picture: std::fs::read(path).ok().and_then(|b| picture(b, svg)),
-    }
+    let read = || {
+        let changed = changed(path)?;
+        let bytes = std::fs::read(path).ok()?;
+        Some(Known {
+            picture: picture(bytes, svg),
+            changed: Some(changed),
+        })
+    };
+    read().unwrap_or_default()
 }
 
 /// The picture in the bytes of a file. One that moves is shown by its first frame.
