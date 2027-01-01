@@ -3,11 +3,18 @@
 use crate::front_matter::front_matter;
 use pulldown_cmark::{Event, Parser, Tag};
 use regex::Regex;
+use std::path::Path;
 use std::sync::LazyLock;
 
+/// Whether the file is a picture, by its name, and of a kind that Ovid shows.
+pub fn is_picture(path: &Path) -> bool {
+    let kinds = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
+    path.extension()
+        .is_some_and(|kind| kinds.iter().any(|k| kind.eq_ignore_ascii_case(k)))
+}
+
 /// The addresses of all that a piece with this text shows: Markdown's pictures, what
-/// has a `src` in HTML, and a field at the top, such as `cover: images/a.jpg`. That
-/// can be any other field too, so some of them lead nowhere.
+/// has a `src` in HTML, and a picture in a field at the top, such as `cover: a.jpg`.
 pub fn addresses(text: &str) -> Vec<String> {
     #[allow(clippy::expect_used)]
     static SRC: LazyLock<Regex> = LazyLock::new(|| {
@@ -19,8 +26,10 @@ pub fn addresses(text: &str) -> Vec<String> {
         .and_then(|f| text.get(f.open.end..f.close.start));
     let fields = fields.unwrap_or_default().lines();
     let values = fields.filter_map(|line| Some(line.split_once([':', '='])?.1.trim()));
+    let values = values.map(|value| value.trim_matches(['"', '\'']));
     let mut found: Vec<String> = values
-        .map(|value| value.trim_matches(['"', '\'']).to_owned())
+        .filter(|value| is_picture(Path::new(value)))
+        .map(str::to_owned)
         .collect();
     let body = text.get(front.map_or(0, |f| f.range.end)..);
     let body = body.unwrap_or_default();
@@ -46,17 +55,11 @@ mod tests {
 
     #[test]
     fn pictures_are_found_wherever_they_are() {
-        let text = "---\ntitle: 山\ncover: \"images/a b.jpg\"\n---\n\n![](b.png) 和 ![甲][c]\n\n\
+        let text =
+            "---\ntitle: 山.txt\ncover: \"images/a b.jpg\"\n---\n\n![](b.png) 和 ![甲][c]\n\n\
             <p>\n  <img width='9' src=\"./d.svg\">\n</p>\n\n字 <img src='e.png'/> 字\n\n\
             `![](f.png)` [g](g.png)\n\n[c]: <图/c 1.gif>\n";
-        let all = [
-            "山",
-            "images/a b.jpg",
-            "b.png",
-            "图/c 1.gif",
-            "./d.svg",
-            "e.png",
-        ];
+        let all = ["images/a b.jpg", "b.png", "图/c 1.gif", "./d.svg", "e.png"];
         assert_eq!(addresses(text), all);
         assert_eq!(addresses("+++\ncover = 'a.png'\n+++\n"), ["a.png"]);
         assert!(addresses("没有图").is_empty());

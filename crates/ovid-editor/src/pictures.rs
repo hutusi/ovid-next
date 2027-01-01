@@ -6,6 +6,7 @@
 use gpui::{ClipboardEntry, Image, RenderImage, SMOOTH_SVG_SCALE_FACTOR, SvgRenderer};
 use image::metadata::Orientation;
 use image::{DynamicImage, Frame, ImageDecoder as _, ImageReader};
+use ovid_markdown::pictures::is_picture;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::io::Cursor;
@@ -40,13 +41,6 @@ impl NewPicture {
         };
         entries.iter().flat_map(in_entry).collect()
     }
-}
-
-/// Whether the file is a picture, by its name, and of a kind that a website shows too.
-fn is_picture(path: &Path) -> bool {
-    let kinds = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
-    path.extension()
-        .is_some_and(|kind| kinds.iter().any(|k| kind.eq_ignore_ascii_case(k)))
 }
 
 /// A picture that was read.

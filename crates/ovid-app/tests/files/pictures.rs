@@ -183,6 +183,18 @@ fn a_piece_stays_if_its_picture_is_another_one_there(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn only_pictures_go_along(cx: &mut TestAppContext) {
+    let text = "\u{feff}---\ntitle: README.txt\ncover: 封面.png\n---\n\n甲";
+    let folder = folder_with(&[("a.md", text), ("README.txt", "读我")]);
+    draw(&folder.path().join("封面.png"), 10);
+    let (_, cx) = start(&folder, cx);
+    in_menu("README.txt", "move", cx);
+    answer("随笔", cx);
+    assert_eq!(files(&folder), ["README.txt", "随笔"]);
+    assert!(folder.path().join("随笔/封面.png").exists());
+}
+
+#[gpui::test]
 fn a_picture_stays_for_a_page_that_is_not_saved_yet(cx: &mut TestAppContext) {
     let folder = folder_with(&[("a.md", "甲\n\n![](images/一.png)"), ("b.md", "乙")]);
     let picture = folder.path().join("images/一.png");
