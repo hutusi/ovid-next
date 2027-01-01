@@ -132,7 +132,9 @@ impl Along {
             let to = self.to.join(&picture);
             if !to.exists() {
                 fs::create_dir_all(to.parent().unwrap_or(&self.to))?;
-                fs::copy(self.from.join(&picture), to)?;
+                let copied = fs::copy(self.from.join(&picture), &to);
+                // On a full disk there is half a picture, which looks like another one.
+                copied.inspect_err(|_| drop(fs::remove_file(&to)))?;
                 self.pictures.push(picture);
             }
         }
