@@ -169,6 +169,11 @@ than it is worth. Don't add any without a case from real use; a comment will do.
   of it as if it were only text in brackets. A command sees no more than the paragraph.
 - A picture that isn't on the page when a piece moves stays in the old folder. Undo on
   the page, or an earlier version, can bring its line back, but doesn't find it.
+- If a picture is missing and the new folder has one at its address, the page shows
+  that after a move. It may be the right one, moved in Finder before the piece, so
+  nothing is asked. Undo takes it along, unless another piece shows it.
+- A piece that can't be read, such as one that iCloud hasn't fetched, can't say which
+  pictures it shows. One that it shares can go along with another piece.
 - "Save somewhere else" leaves the pictures of the piece where they are, and the page
   shows their Markdown. It is only offered when a save has gone wrong.
 - A new piece in a folder has its pictures there, but doesn't find them if Ovid crashes

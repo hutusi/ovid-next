@@ -361,4 +361,14 @@ mod tests {
         assert_eq!(clash("丙/a.md"), None);
         assert_eq!(clash("甲/b.md"), None);
     }
+
+    #[test]
+    fn a_piece_can_follow_its_pictures() {
+        let folder = TempDir::new().unwrap();
+        // Somebody has moved them already.
+        let files = [("甲/a.md", "![](images/a.png)"), ("乙/images/a.png", "1")];
+        write(&folder, &files);
+        go(&folder, "甲/a.md", "乙/a.md");
+        assert!(folder.path().join("乙/images/a.png").exists());
+    }
 }
